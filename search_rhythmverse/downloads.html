@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rock Band downloads</title>
+<style>
+  :root{
+    --fg:#1f1f1f;
+    --dim:#6a6a6a;
+    --line:#d6d6d6;
+    --line-soft:#e8e8e8;
+    --bg:#fafafa;
+    --accent:#14509c;
+  }
+  *{box-sizing:border-box}
+  [hidden],.hidden{display:none !important}
+
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--fg);
+    font:14px/1.45 "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  }
+  .page{max-width:1120px;margin:0 auto;padding:0 20px 70px}
+
+  header{padding:22px 0 12px;border-bottom:1px solid var(--line);margin-bottom:16px}
+  header h1{margin:0;font-size:20px;font-weight:600}
+  header p{margin:3px 0 0;color:var(--dim);font-size:12.5px}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:7px}
+  .controls.second{padding-bottom:12px}
+  input[type="search"],select{
+    font:inherit;font-size:13px;color:var(--fg);background:#fff;
+    border:1px solid #c6c6c6;border-radius:4px;padding:4px 7px;height:29px;
+  }
+  input[type="search"]{flex:1 1 260px;min-width:170px}
+  input[type="search"]:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px #d3e2f6}
+  .check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#333;user-select:none;white-space:nowrap}
+  .check input{margin:0}
+  .spacer{flex:1 1 auto}
+  button{
+    font:inherit;font-size:12.5px;color:#222;background:#f4f4f4;
+    border:1px solid #c6c6c6;border-radius:4px;padding:4px 9px;cursor:pointer;
+  }
+  button:hover{background:#eaeaea}
+  button:active{background:#e2e2e2}
+  button.primary{background:#eef3fb;border-color:#a9c2e6;color:#123f77}
+  button.primary:hover{background:#e3ecf9}
+  button.linkbtn{background:none;border:none;padding:1px 3px;color:var(--accent);text-decoration:underline;font-size:12.5px}
+  button.linkbtn:hover{background:none;color:#0d3f80}
+
+  .count{color:var(--dim);font-size:12.5px}
+
+  /* ---------- table ---------- */
+  table{width:100%;table-layout:fixed;border-collapse:collapse;background:#fff;border:1px solid var(--line)}
+  thead th{
+    position:sticky;top:0;z-index:2;
+    background:#f5f5f5;border-bottom:1px solid var(--line);
+    text-align:left;font-size:12px;font-weight:600;color:#454545;
+    letter-spacing:.2px;padding:7px 10px;white-space:nowrap;
+  }
+  th.sortable{cursor:pointer;user-select:none}
+  th.sortable:hover{background:#ededed}
+  th .arw{color:#9a9a9a;font-size:10px;margin-left:3px}
+  td{border-bottom:1px solid var(--line-soft);padding:6px 10px;vertical-align:top}
+  tr.group-start td{border-top:1px solid var(--line)}
+  tbody tr:hover td{background:#f5f9fe}
+
+  .cell-song{overflow-wrap:anywhere}
+  .cell-song .box{margin:0 7px 0 0;vertical-align:-1px}
+  .sname{color:var(--fg)}
+  .cell-artist{color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+  .cell-fmt{white-space:nowrap}
+  .fmt{
+    font-family:Consolas, "Cascadia Mono", monospace;font-size:11.5px;letter-spacing:.3px;
+    color:#4c4c4c;background:#f2f2f2;border:1px solid #e0e0e0;border-radius:3px;padding:1px 5px;
+    white-space:nowrap;
+  }
+  .src a{color:var(--accent);text-decoration:none}
+  .src a:hover{text-decoration:underline}
+  .src .url{display:block;color:#9a9a9a;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cell-parts{
+    font-family:Consolas, "Cascadia Mono", monospace;font-size:11px;letter-spacing:.3px;
+    color:#4c4c4c;white-space:nowrap;cursor:help;
+  }
+  .cell-parts.partial{color:#b3261e}
+  .badge{
+    display:inline-block;margin-left:7px;padding:1px 5px;border-radius:3px;
+    font-size:11px;font-weight:600;color:#8a4b00;background:#fff3cd;border:1px solid #f0d493;
+    vertical-align:1px;cursor:help;
+  }
+  .cell-date{color:var(--dim);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .cell-act{text-align:right;white-space:nowrap}
+  .row-done td{background:#fafafa}
+  .row-done .sname,.row-done .cell-artist{color:#a0a0a0;text-decoration:line-through}
+  .empty-msg{color:var(--dim);padding:14px 10px;font-size:13.5px}
+
+  /* ---------- loader ---------- */
+  .panel{background:#fff;border:1px solid var(--line);padding:22px;max-width:760px;margin:26px auto}
+  .panel h2{margin:0 0 8px;font-size:16px;font-weight:600}
+  .panel p,.panel li{color:#3f3f3f;font-size:13.5px}
+  .panel ol{margin:0 0 14px;padding-left:20px}
+  code,pre{font-family:Consolas, "Cascadia Mono", Menlo, monospace;font-size:12.5px}
+  code{background:#f2f2f2;border:1px solid #e4e4e4;border-radius:3px;padding:0 4px}
+  pre{background:#f7f7f7;border:1px solid var(--line);padding:10px 12px;overflow:auto;margin:0 0 14px}
+  .drop{
+    border:1px dashed #b8b8b8;background:#fcfcfc;border-radius:4px;
+    padding:20px;text-align:center;color:#666;font-size:13.5px;cursor:pointer;margin-top:14px;
+  }
+  .drop:hover{border-color:#8c8c8c;color:#333}
+  .btnrow{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .err{color:#b3261e;font-size:13px;margin-top:10px;word-break:break-word}
+
+  /* ---------- toast ---------- */
+  #toast{
+    position:fixed;left:20px;bottom:20px;z-index:20;
+    background:#2b2b2b;color:#fff;font-size:12.5px;padding:8px 12px;border-radius:4px;
+    opacity:0;transition:opacity .15s;pointer-events:none;
+  }
+  #toast.show{opacity:.95}
+
+  @media (max-width:700px){
+    .src .url{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <h1>Rock Band downloads</h1>
+    <p id="source">Loading results.json…</p>
+  </header>
+
+  <section id="app" class="hidden">
+    <div class="controls">
+      <input id="q" type="search" placeholder="Filter by song, artist, host or URL  ( / )" autocomplete="off" spellcheck="false">
+      <select id="fmtSel"></select>
+      <select id="hostSel"></select>
+      <label class="check"><input type="checkbox" id="hideDone"> Hide downloaded</label>
+      <label class="check" title="Hits whose title only matched after adding version words"><input type="checkbox" id="looseOnly"> ⚠ Loose matches only</label>
+    </div>
+    <div class="controls second">
+      <span class="count" id="count"></span>
+      <span class="spacer"></span>
+      <button id="copyUrls" class="primary">Copy URLs</button>
+      <button id="copyTsv">Copy list</button>
+      <button id="reload">Reload</button>
+      <button id="reset">Reset marks</button>
+    </div>
+
+    <table>
+      <colgroup>
+        <col style="width:24%">
+        <col style="width:14%">
+        <col style="width:12%">
+        <col style="width:8%">
+        <col style="width:26%">
+        <col style="width:10%">
+        <col style="width:6%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="sortable" data-key="song">Song</th>
+          <th class="sortable" data-key="artist">Artist</th>
+          <th>Format</th>
+          <th title="Instruments charted in this download (G guitar, B bass, D drums, V vocals)">Parts</th>
+          <th>Source</th>
+          <th class="sortable" data-key="date">Uploaded</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </section>
+
+  <section id="loader" class="panel">
+    <h2>Load results.json</h2>
+    <p id="loadMsg">Looking for <code>results.json</code> next to this page…</p>
+    <div id="instructions" hidden>
+      <p>Browsers do not let a page opened from <code>file://</code> read a local JSON file, so serve this folder over HTTP:</p>
+      <pre>cd search_rhythmverse
+python -m http.server 8000</pre>
+      <p>Then open <a href="http://localhost:8000/downloads.html">http://localhost:8000/downloads.html</a> — or double-click <code>view_results.pyw</code>, which serves the folder and opens the browser for you.</p>
+    </div>
+    <div class="drop" id="drop">Drop results.json here, or click to choose a file</div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <div class="btnrow">
+      <button id="retry" class="primary">Try loading results.json again</button>
+    </div>
+    <div class="err" id="loadErr" hidden></div>
+  </section>
+
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+const FORMAT_LABELS = {
+  ch: "Clone Hero",
+  ps: "Phase Shift",
+  rv: "RhythmVerse",
+  rb3xbox: "RB3 Xbox 360",
+  rb3ps3: "RB3 PS3",
+  rb3wii: "RB3 Wii"
+};
+const HOST_LABELS = {
+  "rhythmverse.co": "RhythmVerse",
+  "drive.google.com": "Google Drive",
+  "mediafire.com": "MediaFire",
+  "mega.nz": "MEGA",
+  "dropbox.com": "Dropbox",
+  "marketplace.xbox.com": "Xbox (marketplace)",
+  "store.xbox.com": "Xbox Store",
+  "bit.ly": "Short link",
+  "goo.gl": "Short link"
+};
+const LS_DONE = "rbdl.downloaded.v1";
+const LS_PREFS = "rbdl.prefs.v1";
+
+const store = (() => {
+  let usable = true;
+  try { localStorage.setItem("rbdl.t", "1"); localStorage.removeItem("rbdl.t"); }
+  catch { usable = false; }
+  return {
+    read(key, fallback) {
+      if (!usable) return fallback;
+      try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+      catch { return fallback; }
+    },
+    write(key, value) {
+      if (!usable) return;
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    }
+  };
+})();
+
+const state = {
+  songs: [],
+  query: "",
+  format: "all",
+  host: "all",
+  hideDone: false,
+  looseOnly: false,
+  sort: "artist",       // "song" | "artist" | "date"
+  dir: 1,               // 1 = ascending, -1 = descending
+  done: new Set(store.read(LS_DONE, []))
+};
+const prefs = store.read(LS_PREFS, {});
+if (["song", "artist", "date"].includes(prefs.sort)) state.sort = prefs.sort;
+if (prefs.dir === 1 || prefs.dir === -1) state.dir = prefs.dir;
+if (typeof prefs.hideDone === "boolean") state.hideDone = prefs.hideDone;
+if (typeof prefs.looseOnly === "boolean") state.looseOnly = prefs.looseOnly;
+
+const $ = (id) => document.getElementById(id);
+
+function formatLabel(code) {
+  if (!code) return "unknown";
+  return FORMAT_LABELS[code] || String(code).toUpperCase();
+}
+function hostOf(url) {
+  try { return new URL(url, location.href).hostname.replace(/^www\./i, ""); }
+  catch { return ""; }
+}
+function hostLabel(host) { return HOST_LABELS[host] || host || "link"; }
+function parseDate(value) {
+  if (!value) return null;
+  const d = new Date(String(value).replace(" ", "T"));
+  return isNaN(d) ? null : d;
+}
+function isoDate(value) {
+  const d = parseDate(value);
+  if (!d) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function relDate(value) {
+  const d = parseDate(value);
+  if (!d) return "";
+  const days = Math.round((Date.now() - d.getTime()) / 86400000);
+  if (days < 0) return "";
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 45) return days + " days ago";
+  if (days < 730) return Math.round(days / 30) + " months ago";
+  return Math.round(days / 365) + " years ago";
+}
+function songKey(s) { return (s.artist || "") + "\u0000" + (s.name || ""); }
+function cmp(a, b) { return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true }); }
+
+let toastTimer;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 1600);
+}
+
+async function copy(text, msg) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch {}
+    ta.remove();
+  }
+  toast(msg || "Copied");
+}
+
+/* ------------------------------------------------------------------ *
+ * data
+ * ------------------------------------------------------------------ */
+function normalise(raw) {
+  if (!Array.isArray(raw)) throw new Error("expected a JSON array of songs");
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const name = item.name ?? item.song ?? "(untitled)";
+    const artist = item.artist ?? item.artist_name ?? "";
+    let urls = item.download_urls ?? item.download_url ?? [];
+    if (!Array.isArray(urls)) urls = [urls];
+
+    const seen = new Set();
+    const links = [];
+    for (let u of urls) {
+      if (typeof u === "string") u = { download_url: u };
+      if (!u || typeof u !== "object") continue;
+      const url = u.download_url ?? u.url ?? u.link;
+      if (!url || typeof url !== "string" || seen.has(url)) continue;
+      seen.add(url);
+      const host = hostOf(url);
+      links.push({
+        url, host,
+        format: u.gameformat ?? u.format ?? null,
+        date: u.upload_date ?? u.date ?? null,
+        parts: u.parts && typeof u.parts === "object" ? u.parts : null,
+        match: u.match ?? null
+      });
+    }
+    links.sort((a, b) => (parseDate(b.date)?.getTime() || 0) - (parseDate(a.date)?.getTime() || 0));
+    out.push({
+      name: String(name), artist: String(artist), links,
+      // "loose" = the title only matched after adding version words (or the
+      // searcher flagged it), so the chart may be a different version.
+      loose: item.match === "loose" || (!item.match && links.length > 0 && links.every((l) => l.match === "loose")),
+      key: songKey({ name, artist })
+    });
+  }
+  return out;
+}
+
+function setData(raw, sourceName) {
+  state.songs = normalise(raw);
+  const links = state.songs.reduce((n, s) => n + s.links.length, 0);
+  $("source").textContent =
+    sourceName + " · " + state.songs.length + " songs · " + links + " links · loaded " +
+    new Date().toLocaleTimeString();
+  $("loader").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  buildSelects();
+  render();
+}
+
+function loadError(err) {
+  $("source").textContent = "results.json not loaded";
+  $("loadErr").textContent = "Could not read results.json: " + (err && err.message ? err.message : String(err));
+  $("loadErr").hidden = false;
+  $("loadMsg").innerHTML = location.protocol === "file:"
+    ? "This page was opened from your file system, which blocks reading local JSON."
+    : "No readable <code>results.json</code> in this folder yet.";
+  if (location.protocol === "file:") $("instructions").hidden = false;
+}
+
+async function loadFromDisk(quiet) {
+  $("loadErr").hidden = true;
+  if (!quiet) {
+    $("loader").classList.remove("hidden");
+    $("app").classList.add("hidden");
+    $("loadMsg").innerHTML = "Looking for <code>results.json</code> next to this page…";
+    $("instructions").hidden = true;
+  }
+  try {
+    const res = await fetch("results.json", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status + " " + res.statusText);
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); }
+    catch { throw new Error("the file is not valid JSON"); }
+    setData(data, "results.json");
+  } catch (err) {
+    loadError(err);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * filtering / sorting
+ * ------------------------------------------------------------------ */
+function visibleSongs({ ignoreFormat = false, ignoreDone = false } = {}) {
+  const q = state.query.trim().toLowerCase();
+  return state.songs.filter((s) => {
+    if (!ignoreDone && state.hideDone && state.done.has(s.key)) return false;
+    if (state.looseOnly && !s.loose) return false;
+    if (!ignoreFormat && state.format !== "all" && !s.links.some((l) => l.format === state.format)) return false;
+    if (state.host !== "all" && !s.links.some((l) => l.host === state.host)) return false;
+    if (!q) return true;
+    if ((s.name + " " + s.artist).toLowerCase().includes(q)) return true;
+    return s.links.some((l) => l.url.toLowerCase().includes(q) || hostLabel(l.host).toLowerCase().includes(q));
+  });
+}
+
+function sortSongs(list) {
+  const dir = state.dir;
+  const arr = list.slice();
+  if (state.sort === "song") arr.sort((a, b) => dir * (cmp(a.name, b.name) || cmp(a.artist, b.artist)));
+  else if (state.sort === "artist") arr.sort((a, b) => dir * (cmp(a.artist, b.artist) || cmp(a.name, b.name)));
+  else {
+    const newest = (s) => Math.max(0, ...s.links.map((l) => parseDate(l.date)?.getTime() || 0));
+    const oldest = (s) => {
+      const times = s.links.map((l) => parseDate(l.date)?.getTime()).filter(Boolean);
+      return times.length ? Math.min(...times) : Infinity;
+    };
+    arr.sort((a, b) => (dir < 0 ? newest(b) - newest(a) : oldest(a) - oldest(b) || cmp(a.name, b.name)));
+  }
+  return arr;
+}
+
+/* ------------------------------------------------------------------ *
+ * rendering
+ * ------------------------------------------------------------------ */
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function doneCheckbox(s) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "box";
+  box.checked = state.done.has(s.key);
+  box.title = "Mark as downloaded";
+  box.setAttribute("aria-label", "Mark " + s.name + " as downloaded");
+  box.addEventListener("change", () => {
+    if (box.checked) state.done.add(s.key); else state.done.delete(s.key);
+    store.write(LS_DONE, [...state.done]);
+    render();
+  });
+  return box;
+}
+
+function songCell(s, rowSpan) {
+  const td = el("td", "cell-song");
+  td.append(doneCheckbox(s), el("span", "sname", s.name));
+  if (s.loose) {
+    const warn = el("span", "badge", "⚠");
+    warn.title = "Loose title match - the chart may be a different version of this song";
+    td.append(warn);
+  }
+  if (rowSpan > 1) td.rowSpan = rowSpan;
+  return td;
+}
+
+const PART_LABELS = { guitar: "G", bass: "B", drums: "D", vocals: "V" };
+
+function partsText(parts) {
+  if (!parts) return "—";
+  return Object.entries(PART_LABELS)
+    .map(([key, letter]) => letter + ((Number(parts[key]) || 0) > 0 ? "+" : "−"))
+    .join(" ");
+}
+
+function partsTitle(parts) {
+  if (!parts) return "No instrument information in results.json";
+  return Object.entries(parts)
+    .map(([key, value]) => key + " " + (Number(value) || 0))
+    .join(" · ") + "  (0 = not charted)";
+}
+
+function artistCell(s, rowSpan) {
+  const td = el("td", "cell-artist", s.artist || "unknown artist");
+  if (rowSpan > 1) td.rowSpan = rowSpan;
+  return td;
+}
+
+function linkRow(s, link, isFirst, isOnly) {
+  const tr = el("tr");
+  if (state.done.has(s.key)) tr.classList.add("row-done");
+  if (isFirst) tr.classList.add("group-start");
+
+  const span = isOnly ? 1 : s.links.length;
+  if (isFirst) {
+    tr.append(songCell(s, span), artistCell(s, span));
+  }
+
+  const tdFormat = el("td", "cell-fmt");
+  tdFormat.append(el("span", "fmt", formatLabel(link.format)));
+  tr.append(tdFormat);
+
+  const tdParts = el("td", "cell-parts", partsText(link.parts));
+  tdParts.title = partsTitle(link.parts);
+  if (link.parts && Object.entries(PART_LABELS).some(([k]) => (Number(link.parts[k]) || 0) <= 0)) {
+    tdParts.classList.add("partial");
+  }
+  tr.append(tdParts);
+
+  const tdSrc = el("td", "src");
+  const a = el("a", null, hostLabel(link.host));
+  a.href = link.url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.title = link.url;
+  tdSrc.append(a, el("span", "url", link.url));
+  tr.append(tdSrc);
+
+  const tdDate = el("td", "cell-date", isoDate(link.date) || "—");
+  const rel = relDate(link.date);
+  if (rel) tdDate.title = rel;
+  tr.append(tdDate);
+
+  const tdAct = el("td", "cell-act");
+  const btn = el("button", "linkbtn", "copy");
+  btn.title = "Copy link";
+  btn.addEventListener("click", () => copy(link.url, "Link copied"));
+  tdAct.append(btn);
+  tr.append(tdAct);
+
+  return tr;
+}
+
+function render() {
+  if ($("app").classList.contains("hidden")) return;
+  const songs = sortSongs(visibleSongs());
+
+  // sort indicator on the header
+  for (const th of document.querySelectorAll("thead th.sortable")) {
+    const isActive = th.dataset.key === state.sort;
+    let arw = th.querySelector(".arw");
+    if (isActive) {
+      if (!arw) { arw = el("span", "arw"); th.append(arw); }
+      arw.textContent = state.dir < 0 ? "↓" : "↑";
+    } else if (arw) {
+      arw.remove();
+    }
+  }
+
+  const tbody = $("tbody");
+  tbody.textContent = "";
+
+  for (const s of songs) {
+    if (!s.links.length) {
+      const tr = el("tr", "group-start");
+      if (state.done.has(s.key)) tr.classList.add("row-done");
+      tr.append(songCell(s, 1), artistCell(s, 1),
+                el("td", "cell-fmt", "—"), el("td", "src", "no download links"),
+                el("td", "cell-date", "—"), el("td", "cell-act"));
+      tbody.append(tr);
+      continue;
+    }
+    s.links.forEach((l, i) => tbody.append(linkRow(s, l, i === 0, s.links.length === 1)));
+  }
+
+  if (!songs.length) {
+    const tr = el("tr");
+    const td = el("td", "empty-msg", "Nothing matches the current filters.");
+    td.colSpan = 6;
+    tr.append(td);
+    tbody.append(tr);
+  }
+
+  const links = songs.reduce((n, s) => n + s.links.length, 0);
+  const allLinks = state.songs.reduce((n, s) => n + s.links.length, 0);
+  $("count").textContent = songs.length === state.songs.length
+    ? "Showing all " + songs.length + " songs (" + allLinks + " links)"
+    : "Showing " + songs.length + " of " + state.songs.length + " songs (" + links + " links)";
+  $("copyUrls").textContent = "Copy URLs (" + songs.length + ")";
+  $("copyTsv").textContent = "Copy list (" + songs.length + ")";
+  $("hideDone").checked = state.hideDone;
+  $("looseOnly").checked = state.looseOnly;
+  $("fmtSel").value = state.format;
+  $("hostSel").value = state.host;
+}
+
+function buildSelects() {
+  const fmtCounts = new Map();
+  const hostCounts = new Map();
+  for (const s of state.songs) {
+    for (const l of s.links) {
+      fmtCounts.set(l.format, (fmtCounts.get(l.format) || 0) + 1);
+      hostCounts.set(l.host, (hostCounts.get(l.host) || 0) + 1);
+    }
+  }
+
+  const fmtSel = $("fmtSel");
+  fmtSel.textContent = "";
+  const allFmt = el("option", null, "All formats (" + state.songs.reduce((n, s) => n + s.links.length, 0) + ")");
+  allFmt.value = "all";
+  fmtSel.append(allFmt);
+  for (const [code, n] of [...fmtCounts.entries()].sort((a, b) => formatLabel(a[0]).localeCompare(formatLabel(b[0])))) {
+    const o = el("option", null, formatLabel(code) + " (" + n + ")");
+    o.value = code === null ? "" : code;
+    fmtSel.append(o);
+  }
+
+  const hostSel = $("hostSel");
+  hostSel.textContent = "";
+  const allHost = el("option", null, "All hosts");
+  allHost.value = "all";
+  hostSel.append(allHost);
+  for (const [host, n] of [...hostCounts.entries()].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))) {
+    const o = el("option", null, hostLabel(host) + " (" + n + ")");
+    o.value = host;
+    hostSel.append(o);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * events
+ * ------------------------------------------------------------------ */
+function savePrefs() {
+  store.write(LS_PREFS, {
+    sort: state.sort, dir: state.dir,
+    hideDone: state.hideDone, looseOnly: state.looseOnly
+  });
+}
+
+for (const th of document.querySelectorAll("thead th.sortable")) {
+  th.addEventListener("click", () => {
+    const key = th.dataset.key;
+    if (state.sort === key) state.dir *= -1;
+    else { state.sort = key; state.dir = key === "date" ? -1 : 1; }
+    savePrefs();
+    render();
+  });
+}
+
+$("q").addEventListener("input", (e) => { state.query = e.target.value; savePrefs(); render(); });
+$("fmtSel").addEventListener("change", (e) => { state.format = e.target.value || "all"; savePrefs(); render(); });
+$("hostSel").addEventListener("change", (e) => { state.host = e.target.value; savePrefs(); render(); });
+$("hideDone").addEventListener("change", (e) => { state.hideDone = e.target.checked; savePrefs(); render(); });
+$("looseOnly").addEventListener("change", (e) => { state.looseOnly = e.target.checked; savePrefs(); render(); });
+
+$("copyUrls").addEventListener("click", () => {
+  const urls = [...new Set(visibleSongs().flatMap((s) => s.links.map((l) => l.url)))];
+  if (!urls.length) return toast("No links to copy");
+  copy(urls.join("\n"), urls.length + " URLs copied");
+});
+$("copyTsv").addEventListener("click", () => {
+  const rows = visibleSongs().flatMap((s) => s.links.map((l) => [s.artist, s.name, l.format || "", l.url].join("\t")));
+  if (!rows.length) return toast("Nothing to copy");
+  copy(rows.join("\n"), rows.length + " rows copied");
+});
+$("reload").addEventListener("click", () => loadFromDisk(false));
+$("retry").addEventListener("click", () => loadFromDisk(false));
+$("reset").addEventListener("click", () => {
+  if (!state.done.size) return toast("Nothing marked as downloaded");
+  if (confirm("Clear all " + state.done.size + " downloaded marks?")) {
+    state.done.clear();
+    store.write(LS_DONE, []);
+    render();
+  }
+});
+
+const fileInput = $("file");
+function readFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      setData(JSON.parse(reader.result), file.name);
+      toast("Loaded " + file.name);
+    } catch (err) {
+      $("loadErr").textContent = "Could not read " + file.name + ": " + err.message;
+      $("loadErr").hidden = false;
+    }
+  };
+  reader.readAsText(file, "utf-8");
+}
+$("drop").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => readFile(fileInput.files[0]));
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) readFile(f);
+});
+
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement ? document.activeElement.tagName : "");
+  if (e.key === "/" && !typing) { e.preventDefault(); $("q").focus(); }
+  else if (e.key === "Escape" && state.query) {
+    $("q").value = "";
+    state.query = "";
+    savePrefs();
+    render();
+  }
+});
+
+// Opened straight from disk: try anyway (some browsers allow it), otherwise the
+// loader explains how to serve the folder and offers the file picker.
+loadFromDisk(location.protocol === "file:");
+</script>
+</body>
+</html>

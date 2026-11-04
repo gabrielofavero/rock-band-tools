@@ -10,9 +10,12 @@ Rock Band DLC song packages and RPCS3 Rock Band content.
 | `rename_rb_files.pyw` | Renames Rock Band DLC song packages to their real in-game `Artist - Song` names |
 | `rb_content_manager.pyw` | Browses RPCS3 Rock Band installs and moves unwanted content to the Recycle Bin |
 | `compare_pkg_con.pyw` | Compares the contents of a PKG folder against a CON folder by file name |
+| `fix_encrypted_mogg.py` | Decrypts encrypted MOGG audio inside CON packages so YARG can load them (needs the Onyx CLI) |
+| `verify_repack.py` | Checks the repacked CONs against the backups made by `fix_encrypted_mogg.py` |
 
-All three are GUI tools (double-click to run) and also accept command-line
-arguments for scripting / headless use.
+The three `.pyw` tools are GUI apps (double-click to run) that also accept
+command-line arguments for scripting / headless use. `fix_encrypted_mogg.py`
+and `verify_repack.py` are command-line only.
 
 ---
 
@@ -171,11 +174,101 @@ terminal; otherwise the GUI opens so you can pick the folders.
 
 ---
 
+# `fix_encrypted_mogg.py` — YARG "unsupported encryption" fixer
+
+YARG can only decode MOGG versions `0x0A` (unencrypted) and `0xF0` (its own).
+Many older customs use `0x0B` (Rock Band 1/2-era) or `0x0C`/`0x0D` (Rock Band
+3-era), which YARG reports as:
+
+```
+Mogg file uses unsupported encryption
+```
+
+This tool rewrites each affected CON **in place** using the
+[Onyx](https://github.com/mtolly/onyx) command-line toolkit:
+
+1. `onyx extract` — unpack the CON
+2. `onyx unwrap` — decrypt the `.mogg` to plain Ogg Vorbis
+3. `onyx mogg` — re-wrap it as an unencrypted MOGG (`0x0A`, audio is **not**
+   re-encoded)
+4. `onyx stfs` — repack the CON
+
+The original package is copied to a backup folder before it is replaced, so a
+rolled-back song is just a copy away. Everything else inside the package
+(`.mid`, `songs.dta`, art, `.milo_xbox`, …) is left untouched.
+
+## Setup
+
+Download the **command-line** build of Onyx from its
+[releases page](https://github.com/mtolly/onyx/releases)
+(`onyx-command-line-*-windows-x64.zip`) and point the tool at `onyx.exe` with
+`--onyx PATH`, the `ONYX` environment variable, or an `onyx` on `PATH`. The
+graphical Onyx build is a GUI-subsystem executable and produces no console
+output, so it cannot be used here.
+
+## Usage
+
+```
+# Fix only the packages YARG reported in its badsongs.txt
+python fix_encrypted_mogg.py --dlc-dir "<path to DLC folder>" --badsongs badsongs.txt
+
+# Report which packages are encrypted, without changing anything
+python fix_encrypted_mogg.py --dlc-dir "<path to DLC folder>" --all --scan-only
+
+# Fix every package in the folder, no backups
+python fix_encrypted_mogg.py --dlc-dir "<path to DLC folder>" --all --no-backup
+```
+
+| Option | Description |
+| --- | --- |
+| `--dlc-dir PATH` | Folder containing the CON packages (required) |
+| `--badsongs PATH` | YARG `badsongs.txt`; only the packages listed there are processed |
+| `--all` | Process every file directly inside `--dlc-dir` |
+| `--scan-only` | Report MOGG versions only; nothing is modified |
+| `--onyx PATH` | Path to the Onyx command-line executable |
+| `--work-dir PATH` | Staging / backup / log folder (default: `_work/` next to the script) |
+| `--no-backup` | Do not keep copies of the original packages |
+| `--limit N`, `--start N` | Process a slice of the list (handy for testing) |
+
+`badsongs.txt` lines look like `<package path> - <internal song name>`; the
+tool strips trailing ` - …` segments until it finds the real file.
+
+Progress is printed per package (`fixed` / `skipped` / `ok` / `encrypted` /
+`failed`) and appended as JSON lines to `_work/fix-log.jsonl`. If anything
+fails, the original package is left exactly as it was.
+
+> Unencrypted MOGGs are standard for Rock Band 3 customs, but a decrypted
+> `0x0A` MOGG will **not** play on stock Rock Band 1/2. This tool targets YARG
+> (and RB3-family games).
+
+## Verifying
+
+`verify_repack.py` re-unpacks each fixed package and its backup and compares
+them:
+
+```
+python verify_repack.py                # check every fixed package
+python verify_repack.py --sample 20    # spot-check 20 of them
+```
+
+It fails if the file lists differ, if any non-audio file changed, or if the
+`.mogg` is still encrypted.
+
+---
+
 ## Requirements
 
 - Python 3 on Windows — the standard CPython build includes `tkinter`, which
-  all three tools use for their folder pickers and log windows.
+  the three GUI tools use for their folder pickers and log windows.
+- The [Onyx](https://github.com/mtolly/onyx) command-line build for
+  `fix_encrypted_mogg.py` (not needed by the other tools).
 
+## `search_rhythmverse/` — playlist downloads
+
+`search_rhythmverse/` is a separate toolchain: it searches
+RhythmVerse for every song in your Spotify playlist exports (`search_rhythmverse.py`),
+browses the links it finds (`downloads.html` / `view_results.pyw`), and audits what
+you actually downloaded (`validate_downloads.py`) against the playlists.
 ## License
 
 Provided as-is for personal use with legally owned Rock Band DLC.

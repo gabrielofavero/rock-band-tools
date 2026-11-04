@@ -1,0 +1,13 @@
+# Local machine-specific config (contains absolute paths) - see config.example.json
+config.json
+
+# Generated search output
+results.json
+search-history.json
+
+__pycache__/
+*.pyc
+
+example.json
+
+playlists/

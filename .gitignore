@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+
+# staging / backups / logs created by fix_encrypted_mogg.py
+_work/

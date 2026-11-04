@@ -1,0 +1,31 @@
+{
+  "downloads_dir": "<path to your already-downloaded songs, e.g. D:\\Songs\\Singles>",
+  "downloads_dirs": [],
+  "downloads_recursive": false,
+
+  "playlists_dir": "playlists",
+  "output_dir": ".",
+
+  "results_file": "results.json",
+  "history_file": "search-history.json",
+
+  "api_url": "https://rhythmverse.co/api/all/songfiles/search/live",
+  "data_type": "full",
+  "records_per_page": 100,
+  "max_pages_per_query": 40,
+  "instruments": ["guitar", "vocals"],
+  "require_instruments": [],
+  "sort_by": "update_date",
+  "sort_order": "DESC",
+  "request_delay_seconds": 0.8,
+  "request_timeout_seconds": 30,
+  "max_retries": 3,
+  "max_request_delay_seconds": 15.0,
+  "max_consecutive_failures": 25,
+
+  "min_artist_group_size": 2,
+  "early_stop_when_found": true,
+  "fallback_to_name_search": true,
+  "require_artist_match": true,
+  "allow_loose_title_matching": false
+}
