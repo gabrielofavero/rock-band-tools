@@ -3,3 +3,6 @@ __pycache__/
 
 # staging / backups / logs created by fix_encrypted_mogg.py
 _work/
+
+# local YARG song checker report
+badsongs.txt
