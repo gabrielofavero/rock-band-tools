@@ -233,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     if not dlc_dir.is_dir():
         print(f"DLC folder not found: {dlc_dir}", flush=True)
         return 2
-    work_dir = Path(args.work_dir).expanduser().resolve() if args.work_dir else Path(__file__).resolve().parent / "_work"
+    work_dir = Path(args.work_dir).expanduser().resolve() if args.work_dir else Path(__file__).resolve().parents[1] / "_work"
     cfg = Config(
         onyx=resolve_onyx(args.onyx),
         dlc_dir=dlc_dir,

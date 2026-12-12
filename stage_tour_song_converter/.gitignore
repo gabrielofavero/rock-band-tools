@@ -1,0 +1,16 @@
+/.venv/
+/.env
+/.env.*
+!/.env.example
+__pycache__/
+*.py[cod]
+*.egg-info/
+/.pytest_cache/
+/.ruff_cache/
+/build/
+/dist/
+/exports/
+
+# Local assets from the original proof of concept
+/poc
+/*_rb3con

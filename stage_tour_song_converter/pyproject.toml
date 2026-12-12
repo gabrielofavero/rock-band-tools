@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stage-tour-onyx"
+version = "0.1.0"
+description = "List Stage Tour songs and prepare their assets for Onyx"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26,<3",
+    "pycryptodome>=3.20,<4",
+    "python-dotenv>=1.0,<2",
+]
+
+[project.scripts]
+stage-tour = "stage_tour_onyx.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""move-bad-songs-yarg.py
+"""move_bad_songs_yarg.py
 
 Moves the "bad" YARG song folders listed in a text report (the kind produced
 by YARG's song checker) into a single "badsongs" folder that sits next to them,
@@ -17,7 +17,7 @@ Each entry is moved like this:
         ->  D:\\Games\\YARG Songs\\badsongs\\Paul McCartney - Beautiful Night - far_beautifulnightv4
 
 Usage:
-    python move-bad-songs-yarg.py badsongs.txt [--dry-run]
+    python move_bad_songs_yarg.py badsongs.txt [--dry-run]
 """
 
 import argparse

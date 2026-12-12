@@ -33,7 +33,7 @@ from typing import Any, Iterable, Sequence
 
 RHYTHMVERSE_BASE = "https://rhythmverse.co"
 DEFAULT_API_URL = f"{RHYTHMVERSE_BASE}/api/all/songfiles/search/live"
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
 
 DEFAULT_CONFIG: dict[str, Any] = {
     # --- inputs -----------------------------------------------------------
@@ -1095,7 +1095,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         description="Search RhythmVerse for songs from Spotify CSV playlists.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--config", help="Path to config.json (default: next to this script).")
+    parser.add_argument("--config", help="Path to config.json (default: in the shared RhythmVerse folder).")
     parser.add_argument("--downloads-dir", help="Folder with already downloaded songs.")
     parser.add_argument("--playlists-dir", help="Folder with the playlist CSV exports.")
     parser.add_argument("--output-dir", help="Folder for results.json / search-history.json.")

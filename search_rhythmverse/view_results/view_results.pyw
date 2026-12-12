@@ -2,7 +2,7 @@
 """view_results.pyw - open downloads.html in your browser, served over HTTP.
 
 Browsers refuse to let a `file://` page read a local `results.json`, so this
-starts a tiny read-only web server in this folder (same as
+starts a tiny read-only web server in the shared RhythmVerse folder (same as
 `python -m http.server`) and opens the download UI against it. Close the window
 or press "Stop server" when you are done.
 
@@ -18,13 +18,13 @@ import sys
 import threading
 import webbrowser
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = "downloads.html"
 RESULTS = "results.json"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    """Static server rooted at this script's folder, no caching, quiet logs."""
+    """Static server rooted at the shared RhythmVerse folder, no caching, quiet logs."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)

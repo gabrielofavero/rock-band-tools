@@ -24,7 +24,7 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fix_encrypted_mogg"))
 
 from fix_encrypted_mogg import (  # noqa: E402
     Config,
@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--onyx", help="path to the Onyx command-line executable")
     args = ap.parse_args(argv)
 
-    work_dir = Path(args.work_dir).expanduser().resolve() if args.work_dir else Path(__file__).resolve().parent / "_work"
+    work_dir = Path(args.work_dir).expanduser().resolve() if args.work_dir else Path(__file__).resolve().parents[1] / "_work"
     log_path = Path(args.log).expanduser().resolve() if args.log else work_dir / "fix-log.jsonl"
     if not log_path.is_file():
         print(f"fix log not found: {log_path}", flush=True)

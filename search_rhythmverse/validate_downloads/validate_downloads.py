@@ -38,7 +38,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SCRIPT_DIR.parent
 
 # Which DTA ``rank`` / ``tracks`` keys count for each required instrument.
@@ -75,12 +75,12 @@ def _load_module(name: str, path: Path):
 
 def load_rv():
     """The search script (normalisation + matching rules)."""
-    return _load_module("search_rhythmverse", SCRIPT_DIR / "search_rhythmverse.py")
+    return _load_module("search_rhythmverse", SCRIPT_DIR / "search" / "search_rhythmverse.py")
 
 
 def load_rbrename():
     """The renamer (STFS / PS3 PKG readers)."""
-    return _load_module("rename_rb_files", REPO_ROOT / "rename_rb_files.pyw")
+    return _load_module("rename_rb_files", REPO_ROOT / "rename_rb_files" / "rename_rb_files.pyw")
 
 
 # ---------------------------------------------------------------------------

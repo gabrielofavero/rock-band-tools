@@ -1,8 +1,56 @@
+# Python environments, caches, and build output
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
 
-# staging / backups / logs created by fix_encrypted_mogg.py
+# Local configuration and editor files
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Tool working files and reports
 _work/
-
-# local YARG song checker report
+badsongs/
 badsongs.txt
+bkp/
+_invalid/
+validation-report.csv
+.con-mixer-*/
+*.log
+
+# Local game data, DLC, and exported song assets
+ProjectRebirth_Data/
+dev_hdd0/
+exports/
+*.pkg
+*.con
+*.rb3con
+*_rb3con
+*.live
+*.pirs
+*.pac
+*.fsb
+*.mogg
+*.stsg
+*.mid
+*.midi
+*.chart
+*.wav
+*.ogg
+*.opus
+*.mp3
