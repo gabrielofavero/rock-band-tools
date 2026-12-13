@@ -3,6 +3,7 @@
 My playground for Rock Band–related tools.
 
 - [Compare PKG and CON](compare_pkg_con/README.md) compares PS3 and Xbox 360 song packages by filename.
+- [CON Comparator](con_comparator/README.md) recommends which duplicate Rock Band DLC packages to keep or replace.
 - [CON Mixer](con_mixer/README.md) mixes Rock Band CON audio stems into a stereo MP3.
 - [Fix Encrypted MOGG](fix_encrypted_mogg/README.md) repairs CON audio that YARG cannot decrypt.
 - [Move Bad YARG Songs](move_bad_songs_yarg/README.md) moves song folders flagged by YARG out of the song library.

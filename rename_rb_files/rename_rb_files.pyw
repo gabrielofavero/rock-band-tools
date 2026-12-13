@@ -12,12 +12,18 @@ Optional CLI usage:
 import hashlib
 import os
 import re
-import shutil
 import struct
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if sys.path[0] != str(ROOT):
+    sys.path.insert(0, str(ROOT))
+
+from rename_rb_files.stfs import MAGICS, decode_text, list_entries, read_entry_bytes
 
 try:
     import tkinter as tk
@@ -31,7 +37,6 @@ except Exception:
 # ---------------------------------------------------------------------------
 # STFS constants (layout from the Xbox360Container.bt template / stfschk)
 # ---------------------------------------------------------------------------
-MAGICS = (b'CON ', b'LIVE', b'PIRS')
 MAGIC_NAMES = {b'CON ': 'CON', b'LIVE': 'LIVE', b'PIRS': 'PIRS'}
 
 # XCONTENT_HEADER is always 0x344 bytes: 4 (magic) + 0x228 (signature) +
@@ -63,117 +68,9 @@ def read_header_display_name(path):
     return name
 
 
-def _decode_text(raw):
-    """Decode a package text blob, preserving accented characters.
-
-    Rock Band songs.dta files aren't always UTF-8 - many are single-byte
-    Windows-1252. Try strict UTF-8 first so real Unicode survives; on any
-    failure (or when the result is full of U+FFFD replacement chars from a
-    masked bad decode) fall back to Windows-1252, which maps every byte 1:1
-    and never drops characters like ï (0xEF) or ¡ (0xA1).
-    """
-    try:
-        text = raw.decode('utf-8')
-        if '\ufffd' not in text:
-            return text
-    except UnicodeDecodeError:
-        pass
-    return raw.decode('cp1252', errors='replace')
-
-
 def _is_ascii(text):
     """True when a string contains only ASCII characters."""
     return all(ord(c) < 128 for c in text)
-
-
-def _parse_stfs_header(path):
-    """Return (magic, data_start, hash_offset, file_table)."""
-    with open(path, 'rb') as f:
-        fsize = os.path.getsize(path)
-        magic = f.read(4)
-        if magic not in MAGICS:
-            raise ValueError(f"Not a LIVE/PIRS/CON file: {magic}")
-        if fsize < 0xD000:
-            raise ValueError(f"File too small: {fsize} bytes")
-
-        f.seek(0xC032)
-        pathind = struct.unpack(">H", f.read(2))[0]
-        start = 0xC000 if pathind == 0xFFFF else 0xD000
-        offset = 0x1000 if start == 0xC000 else 0x2000
-
-        f.seek(start + 0x2F)
-        firstclust = struct.unpack("<H", f.read(2))[0]
-        max_ft_blocks = max(firstclust, 16)
-
-        f.seek(start)
-        ft_data = f.read(0x1000 * max_ft_blocks)
-
-    return magic, start, offset, ft_data
-
-
-def _get_cluster(startclust, offset):
-    """Real starting cluster offset (wxPirs algorithm)."""
-    rst = 0
-    while startclust >= 170:
-        startclust //= 170
-        rst += (startclust + 1) * offset
-    return rst
-
-
-def _list_entries(path):
-    """List file entries in the STFS package."""
-    _, start, offset, ft_data = _parse_stfs_header(path)
-    paths = {0xFFFF: ""}
-    entries = []
-
-    for i in range(len(ft_data) // 64):
-        cur = ft_data[i * 64:(i + 1) * 64]
-        namelen_flags = cur[40]
-        name_len = namelen_flags & 0x3F
-        is_dir = bool(namelen_flags & 0x80)
-
-        if name_len == 0:
-            break
-        if name_len < 1 or name_len > 40:
-            continue
-
-        outname = cur[0:name_len].decode('ascii', errors='replace')
-        startclust = struct.unpack("<H", cur[47:49])[0] + (cur[49] << 16)
-        pathind = struct.unpack(">H", cur[50:52])[0]
-        filelen = struct.unpack(">I", cur[52:56])[0]
-        parent = paths.get(pathind, "")
-
-        if is_dir:
-            paths[i] = parent + outname + "/"
-        else:
-            entries.append({
-                "name": outname, "path": parent + outname, "size": filelen,
-                "startclust": startclust, "is_dir": False,
-            })
-
-    return entries, start, offset
-
-
-def _read_entry_bytes(path, entry, start, offset):
-    """Read one file entry's bytes from the package."""
-    adstart = entry["startclust"] * 0x1000 + start
-    remaining = entry["size"]
-    data = bytearray()
-    cur_clust = entry["startclust"]
-
-    with open(path, 'rb') as f:
-        while remaining > 0:
-            realstart = adstart + _get_cluster(cur_clust, offset)
-            f.seek(realstart)
-            chunk = f.read(min(0x1000, remaining))
-            if not chunk:
-                break
-            data.extend(chunk)
-            cur_clust += 1
-            adstart += 0x1000
-            remaining -= len(chunk)
-
-    return bytes(data[:entry["size"]])
 
 
 def _parse_dta_artist_name(text):
@@ -192,7 +89,7 @@ def _parse_dta_artist_name(text):
 def read_contents_name(path):
     """Fallback: parse songs.dta / ArcadeInfo.xml inside the package."""
     try:
-        entries, start, offset = _list_entries(path)
+        entries, start, offset = list_entries(path)
     except Exception:
         return None
 
@@ -200,21 +97,21 @@ def read_contents_name(path):
         lower = e["name"].lower()
 
         if lower == "songs.dta":
-            raw = _read_entry_bytes(path, e, start, offset)
-            text = _decode_text(raw)
+            raw = read_entry_bytes(path, e, start, offset)
+            text = decode_text(raw)
             name = _parse_dta_artist_name(text)
             if name:
                 return name
 
         if lower == "arcadeinfo.xml":
-            raw = _read_entry_bytes(path, e, start, offset)
+            raw = read_entry_bytes(path, e, start, offset)
             try:
                 root = ET.fromstring(raw)
             except Exception:
                 # Latin-1/Windows-1252 XML without a declaration - decode and
                 # re-parse so accented characters aren't lost.
                 try:
-                    root = ET.fromstring(_decode_text(raw))
+                    root = ET.fromstring(decode_text(raw))
                 except Exception:
                     continue
             for elem in root.iter():
@@ -415,7 +312,7 @@ def read_pkg_contents_name(path):
             with open(path, 'rb') as f:
                 raw = _pkg_crypt_slice(f, header['qa_digest'],
                                        header['data_off'], e['foff'], e['size'])
-            text = _decode_text(raw)
+            text = decode_text(raw)
             name = _parse_dta_artist_name(text)
             if name:
                 return name
@@ -455,14 +352,14 @@ def sanitize_filename(name):
     return ''.join(out).strip(' .')
 
 
-def unique_target(dirpath, target):
+def unique_target(occupied, target):
     """Return a non-colliding filename inside dirpath."""
-    if not os.path.exists(os.path.join(dirpath, target)):
+    if os.path.normcase(target) not in occupied:
         return target
     i = 2
     while True:
         candidate = f"{target} ({i})"
-        if not os.path.exists(os.path.join(dirpath, candidate)):
+        if os.path.normcase(candidate) not in occupied:
             return candidate
         i += 1
 
@@ -483,10 +380,10 @@ def canonical_name(filename):
     return f"{match.group('stem')}{match.group('suffix') or ''}"
 
 
-def unique_backup_path(backup_dir, filename):
+def unique_backup_path(backup_dir, filename, reserved):
     """Return a non-colliding destination inside backup_dir for filename."""
     destination = backup_dir / filename
-    if not destination.exists():
+    if os.path.normcase(destination.name) not in reserved and not os.path.lexists(destination):
         return destination
 
     path = Path(filename)
@@ -496,81 +393,181 @@ def unique_backup_path(backup_dir, filename):
 
     while True:
         destination = backup_dir / f"{stem} ({counter}){suffixes}"
-        if not destination.exists():
+        if os.path.normcase(destination.name) not in reserved and not os.path.lexists(destination):
             return destination
         counter += 1
 
 
-def _pick_winner(candidates, clean_name):
-    """Pick which duplicate to keep.
+def _legacy_winner(candidates, clean_name):
+    """Prefer size, then modification time, then the clean filename."""
+    def rank(name):
+        stat = candidates[name].stat()
+        return -stat.st_size, -stat.st_mtime_ns, name != clean_name, name
 
-    The largest file wins. On equal size the most recently modified wins. If
-    recency cannot be determined (or everything ties) the first one is kept
-    (the cleanly named file, then alphabetical order).
-    """
-    ordered = sorted(candidates, key=lambda p: (p.name != clean_name, p.name))
-
-    def sort_key(p):
-        try:
-            st = p.stat()
-            return (st.st_size, st.st_mtime)
-        except OSError:
-            return (-1, float('-inf'))
-
-    return max(ordered, key=sort_key)
+    return min(candidates, key=rank)
 
 
-def resolve_collisions(directory, dry_run=False):
-    """Move copy-suffixed duplicates to bkp/, keeping one winner per name.
+def _legacy_reason(winner, other, candidates):
+    first, second = candidates[winner].stat(), candidates[other].stat()
+    if first.st_size != second.st_size:
+        return f"larger file ({first.st_size:,} versus {second.st_size:,} bytes)"
+    if first.st_mtime_ns != second.st_mtime_ns:
+        return "more recently modified"
+    return "filename tiebreaker"
 
-    Groups files by canonical name *including the extension*, so a CON and a
-    .pkg sharing the same base name are different groups and both are kept.
-    """
+
+def _con_winner(candidates, clean_name, comparator, onyx, inspect):
+    copies = {}
+    for name, path in candidates.items():
+        package = comparator.read_package(path, onyx)
+        if package is None or package.error or len(package.songs) != 1:
+            detail = package.error if package and package.error else "expected one readable song"
+            return None, {}, f"{name}: {detail}."
+        copies[name] = (package, package.songs[0])
+
+    song = next(iter(copies.values()))[1]
+    if not all(comparator.same_song(song, other) for _, other in copies.values()):
+        return None, {}, "Embedded artist or song titles differ within this filename group."
+
+    inspections = {name: inspect(copy) for name, copy in copies.items()}
+    eligible = set(candidates)
+    reasons = {}
+    issues = []
+    for first, second in combinations(candidates, 2):
+        preference, reason = comparator.compare_quality(inspections[first], inspections[second])
+        if preference is None:
+            eligible.difference_update((first, second))
+            notes = inspections[first].notes + inspections[second].notes
+            detail = " ".join((reason, *notes))
+            issues.append(f"{first} vs {second}: {detail}")
+        elif preference:
+            winner, loser = (first, second) if preference == 1 else (second, first)
+            eligible.discard(loser)
+            reasons[winner, loser] = f"kept copy {reason}"
+
+    if not eligible:
+        return None, {}, " | ".join(issues) or "No copy could be ranked above or tied with every other copy."
+
+    winner = _legacy_winner({name: candidates[name] for name in eligible}, clean_name)
+    for other in candidates:
+        if other != winner and (winner, other) not in reasons:
+            reasons[winner, other] = f"quality tied, {_legacy_reason(winner, other, candidates)}"
+    return winner, reasons, ""
+
+
+def _apply_collision(moves):
+    """Restore completed moves if a later move in the same group fails."""
+    completed = []
+    try:
+        for source, destination in moves:
+            if os.path.lexists(destination):
+                raise FileExistsError(f"Destination already exists: {destination}")
+            source.rename(destination)
+            completed.append((source, destination))
+    except OSError:
+        for source, destination in reversed(completed):
+            try:
+                destination.rename(source)
+            except OSError as exc:
+                print(f"  ! could not restore {destination} to {source}: {exc}")
+        raise
+
+
+def resolve_collisions(directory, dry_run=False, files=None):
+    """Keep the best same-format package and back up the other copies."""
     directory = Path(directory).resolve()
     backup_dir = directory / "bkp"
+    if files is None:
+        files = {path.name: path for path in directory.iterdir() if path.is_file()}
+    by_name = {os.path.normcase(name): name for name in files}
     groups = defaultdict(list)
-
-    for path in directory.iterdir():
-        if not path.is_file():
-            continue
-        clean_name = canonical_name(path.name)
+    for name in files:
+        clean_name = canonical_name(name)
         if clean_name is not None:
-            groups[clean_name].append(path)
+            groups[os.path.normcase(clean_name)].append((clean_name, name))
 
-    resolved = 0
+    resolved = reviewed = 0
+    reserved = set()
+    comparator = None
+    setup_error = None
 
-    for clean_name in sorted(groups):
-        clean_path = directory / clean_name
-        candidates = groups[clean_name]
-        if clean_path.is_file():
-            candidates.append(clean_path)
-
-        candidates = list(dict.fromkeys(candidates))
-        winner = _pick_winner(candidates, clean_name)
+    for group_key, entries in sorted(groups.items()):
+        clean_name = by_name.get(group_key, entries[0][0])
+        candidates = {name: files[name] for _, name in entries if name in files}
+        if clean_name in files:
+            candidates[clean_name] = files[clean_name]
+        if len(candidates) < 2:
+            continue
 
         print(f"\n{clean_name}")
-        print(f"  keep: {winner.name} ({winner.stat().st_size} bytes)")
-
-        for path in candidates:
-            if path == winner:
+        try:
+            clean_path = directory / clean_name
+            if clean_path.is_dir():
+                print("  review: The clean name belongs to a directory. Copies left in place.")
+                reviewed += 1
                 continue
-            destination = unique_backup_path(backup_dir, path.name)
-            print(f"  backup: {path.name} -> bkp/{destination.name}")
+            formats = set()
+            for path in candidates.values():
+                with path.open("rb") as stream:
+                    magic = stream.read(4)
+                formats.add("STFS" if magic in MAGICS else "PKG" if magic == PKG_MAGIC else "unsupported")
+
+            if formats == {"STFS"}:
+                if comparator is None:
+                    from con_comparator import con_comparator as comparator
+                    try:
+                        onyx, inspect = comparator.make_inspector()
+                    except comparator.PackageError as exc:
+                        setup_error = str(exc)
+                if setup_error:
+                    winner, reasons, issue = None, {}, setup_error
+                else:
+                    winner, reasons, issue = _con_winner(candidates, clean_name, comparator, onyx, inspect)
+            elif formats == {"PKG"}:
+                winner = _legacy_winner(candidates, clean_name)
+                reasons = {(winner, other): _legacy_reason(winner, other, candidates)
+                           for other in candidates if other != winner}
+            else:
+                winner, reasons, issue = None, {}, "Group contains mixed formats or an unsupported file."
+
+            if winner is None:
+                print(f"  review: {issue} Copies left in place.")
+                reviewed += 1
+                continue
+
+            print(f"  keep: {winner} ({candidates[winner].stat().st_size:,} bytes)")
+            moves = []
+            for name, path in candidates.items():
+                if name == winner:
+                    continue
+                destination = unique_backup_path(backup_dir, name, reserved)
+                reserved.add(os.path.normcase(destination.name))
+                print(f"  backup: {name} -> bkp/{destination.name} ({reasons[winner, name]})")
+                moves.append((path, destination))
+
+            winner_path = candidates[winner]
+            if winner != clean_name:
+                print(f"  rename: {winner} -> {clean_name}")
+                moves.append((winner_path, clean_path))
+
             if not dry_run:
                 backup_dir.mkdir(exist_ok=True)
-                shutil.move(str(path), str(destination))
+                _apply_collision(moves)
+            for name in candidates:
+                files.pop(name)
+                by_name.pop(os.path.normcase(name), None)
+            files[clean_name] = winner_path if dry_run else clean_path
+            by_name[group_key] = clean_name
+            resolved += 1
+        except OSError as exc:
+            print(f"  ! collision resolution failed: {exc}")
+            reviewed += 1
 
-        if winner.name != clean_name:
-            print(f"  rename: {winner.name} -> {clean_name}")
-            if not dry_run:
-                winner.rename(clean_path)
-
-        resolved += 1
-
-    if resolved == 0:
-        print("No filename collisions found.")
+    if resolved or reviewed:
+        verb = "Would resolve" if dry_run else "Resolved"
+        print(f"\n{verb} {resolved} filename group(s). {reviewed} group(s) require review.")
     else:
-        print(f"\nResolved {resolved} filename group(s).")
+        print("No filename collisions found.")
 
     return resolved
 
@@ -675,7 +672,12 @@ def _process(target_dir, dry_run, no_collisions):
     already = 0
     failures = []
 
-    for fname in sorted(os.listdir(target_dir)):
+    filenames = sorted(os.listdir(target_dir))
+    occupied = {os.path.normcase(name) for name in filenames}
+    directory = Path(target_dir).resolve()
+    files = {name: directory / name for name in filenames if (directory / name).is_file()}
+
+    for fname in filenames:
         fpath = os.path.join(target_dir, fname)
         if not os.path.isfile(fpath):
             continue
@@ -708,19 +710,25 @@ def _process(target_dir, dry_run, no_collisions):
         if kind == "PKG":
             clean += ".pkg"
 
-        if fname == clean:
+        clean_key = os.path.normcase(clean)
+        if os.path.normcase(fname) == clean_key:
             print("       = already named correctly")
             already += 1
             continue
-
-        target = unique_target(target_dir, clean)
-        if dry_run:
-            print(f"       -> {target}")
-            renamed += 1
+        if clean_key in occupied and os.path.normcase(canonical_name(fname) or "") == clean_key:
+            print("       = already named as a collision copy")
+            already += 1
             continue
 
+        target = unique_target(occupied, clean)
         try:
-            os.rename(fpath, os.path.join(target_dir, target))
+            actual_path = files[fname]
+            if not dry_run:
+                actual_path = actual_path.rename(directory / target)
+            del files[fname]
+            files[target] = actual_path
+            occupied.remove(os.path.normcase(fname))
+            occupied.add(os.path.normcase(target))
             print(f"       -> {target}")
             renamed += 1
         except OSError as e:
@@ -740,7 +748,7 @@ def _process(target_dir, dry_run, no_collisions):
         print("\n" + "=" * 44)
         print("Collision resolution")
         print("=" * 44)
-        resolve_collisions(target_dir, dry_run)
+        resolve_collisions(target_dir, dry_run, files)
     else:
         print("\nCollision resolution skipped (--no-collisions).")
 

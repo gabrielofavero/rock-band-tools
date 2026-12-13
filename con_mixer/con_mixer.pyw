@@ -73,7 +73,10 @@ if os.name == "nt" and sys.stdout is None:
 
 
 def parse_dta(path):
-    data = path.read_bytes()
+    return parse_dta_bytes(path.read_bytes())
+
+
+def parse_dta_bytes(data):
     try:
         source = data.decode("utf-8-sig")
     except UnicodeDecodeError:
