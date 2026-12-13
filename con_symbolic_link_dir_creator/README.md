@@ -1,6 +1,6 @@
-# Create Symbolic Link CON Directory
+# CON Symbolic Link Directory Creator
 
-Double-click `create_symbolic_link_con_dir.pyw` on Windows. Select one or more CON files or a source folder, then choose a destination folder. Enable **Include subfolders** to scan a folder recursively. The app reads package signatures, so extensionless CONs work too.
+Double-click `con_symbolic_link_dir_creator.pyw` on Windows. Select one or more CON files or a source folder, then choose a destination folder. Enable **Include subfolders** to scan a folder recursively. The app reads package signatures, so extensionless CONs work too.
 
 Select the fields you want and click **Create links**. Each field gets its own view. For example, selecting both Game Origin and Multitrack can produce `By Game Origin/Rock Band 3 DLC/` and `By Multitrack/Multitrack/`. Multitrack also has **Partial Multitrack**, **No Multitrack**, and **Unknown Multitrack** folders. A pack with multiple songs can appear in several folders.
 

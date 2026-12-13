@@ -202,7 +202,7 @@ def organize(selection, source_folder, recursive, destination, fields, stop, eve
 class OrganizerWindow:
     def __init__(self, root):
         self.root = root
-        root.title("Create Symbolic Link CON Directory")
+        root.title("CON Symbolic Link Directory Creator")
         root.geometry("860x540")
         root.minsize(620, 420)
         root.protocol("WM_DELETE_WINDOW", self.close)

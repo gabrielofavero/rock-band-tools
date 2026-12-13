@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify packages rewritten by fix_encrypted_mogg.py against their backups.
+"""Verify packages rewritten by con_encrypted_mogg_fixer.py against their backups.
 
 For every entry marked "fixed" in the fix log it unpacks both the backup (the
 original CON) and the current file, then checks that:
@@ -10,9 +10,9 @@ original CON) and the current file, then checks that:
 
 Usage
 -----
-    python verify_repack.py                     # verify every fixed package
-    python verify_repack.py --sample 20         # spot-check 20 spread over the list
-    python verify_repack.py --log other-log.jsonl
+    python con_repack_verifier.py                    # verify every fixed package
+    python con_repack_verifier.py --sample 20        # spot-check 20 spread over the list
+    python con_repack_verifier.py --log other-log.jsonl
 """
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fix_encrypted_mogg"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "con_encrypted_mogg_fixer"))
 
-from fix_encrypted_mogg import (  # noqa: E402
+from con_encrypted_mogg_fixer import (  # noqa: E402
     Config,
     SUPPORTED_MOGG_VERSIONS,
     read_mogg_version,

@@ -69,6 +69,7 @@ class Song:
     metadata: dict
     audio_map: dict
     base: str
+    key: str = ""
 
     @property
     def identity(self):
@@ -187,7 +188,7 @@ class PackageFiles:
             return inspect()
 
 
-def read_songs(files):
+def read_songs(files, *, allow_incomplete=False):
     raw = files.read("songs/songs.dta")
     forms = MIXER["parse_dta_bytes"](raw)
     scalar = MIXER["scalar"]
@@ -197,17 +198,19 @@ def read_songs(files):
         if not isinstance(form, list) or not form or not isinstance(form[0], str):
             continue
         metadata = MIXER["fields"](form[1:])
-        if "song" not in metadata:
+        if "song" not in metadata and not (
+            allow_incomplete and {"name", "artist", "song_id"}.intersection(metadata)
+        ):
             continue
-        audio_map = MIXER["fields"](metadata["song"])
+        audio_map = MIXER["fields"](metadata.get("song", []))
         base = scalar(audio_map, "name").replace("\\", "/").casefold()
         title = scalar(metadata, "name")
-        if not base or not title:
+        if not allow_incomplete and (not base or not title):
             raise PackageError("songs.dta has a song with no title or file path")
         songs.append(Song(
             scalar(metadata, "artist"), title, scalar(metadata, "game_origin"),
             scalar(metadata, "author") or (credit[1].strip() if credit else ""),
-            metadata, audio_map, base,
+            metadata, audio_map, base, form[0],
         ))
     if not songs:
         raise PackageError("songs.dta contains no playable song entries")

@@ -23,13 +23,13 @@ https://github.com/mtolly/onyx/releases -> onyx-command-line-*-windows-x64.zip
 Examples
 --------
     # Fix only the songs listed in YARG's badsongs.txt
-    python fix_encrypted_mogg.py --dlc-dir "<dlc folder>" --badsongs badsongs.txt
+    python con_encrypted_mogg_fixer.py --dlc-dir "<dlc folder>" --badsongs badsongs.txt
 
     # Report which packages are encrypted, without changing anything
-    python fix_encrypted_mogg.py --dlc-dir "<dlc folder>" --all --scan-only
+    python con_encrypted_mogg_fixer.py --dlc-dir "<dlc folder>" --all --scan-only
 
     # Fix everything in the folder and keep no backups
-    python fix_encrypted_mogg.py --dlc-dir "<dlc folder>" --all --no-backup
+    python con_encrypted_mogg_fixer.py --dlc-dir "<dlc folder>" --all --no-backup
 
 Onyx can be provided with --onyx, the ONYX environment variable, an `onyx` on
 PATH, or the default install location (C:\\Program Files\\OnyxToolkit\\onyx.exe).

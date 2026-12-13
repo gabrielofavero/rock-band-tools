@@ -1,4 +1,4 @@
-# YARG "unsupported encryption" fixer
+# CON Encrypted MOGG Fixer
 
 YARG can only decode MOGG versions `0x0A` (unencrypted) and `0xF0` (its own).
 Many older customs use `0x0B` (Rock Band 1/2-era) or `0x0C`/`0x0D` (Rock Band
@@ -36,13 +36,13 @@ Run the examples from this folder with Python 3 on Windows.
 
 ```
 # Fix only the packages YARG reported in its badsongs.txt
-python fix_encrypted_mogg.py --dlc-dir "<path to DLC folder>" --badsongs badsongs.txt
+python con_encrypted_mogg_fixer.py --dlc-dir "<path to DLC folder>" --badsongs badsongs.txt
 
 # Report which packages are encrypted, without changing anything
-python fix_encrypted_mogg.py --dlc-dir "<path to DLC folder>" --all --scan-only
+python con_encrypted_mogg_fixer.py --dlc-dir "<path to DLC folder>" --all --scan-only
 
 # Fix every package in the folder, no backups
-python fix_encrypted_mogg.py --dlc-dir "<path to DLC folder>" --all --no-backup
+python con_encrypted_mogg_fixer.py --dlc-dir "<path to DLC folder>" --all --no-backup
 ```
 
 | Option | Description |
@@ -67,4 +67,4 @@ fails, the original package is left exactly as it was.
 > `0x0A` MOGG will **not** play on stock Rock Band 1/2. This tool targets YARG
 > (and RB3-family games).
 
-See [Verify Repack](../verify_repack/README.md) to compare the repaired packages with their backups.
+See [CON Repack Verifier](../con_repack_verifier/README.md) to compare the repaired packages with their backups.
