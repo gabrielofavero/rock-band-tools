@@ -49,7 +49,7 @@ def discover(selection, folder, recursive, stop, events):
         events.put(("done", stop.is_set()))
 
 
-def process(selection, folder, recursive, lookup_origin, add_extension, stop, events):
+def process(selection, folder, recursive, lookup_origin, add_extension, custom_metadata, custom_package, stop, events):
     report = events.put
     catalog = None
     try:
@@ -63,7 +63,8 @@ def process(selection, folder, recursive, lookup_origin, add_extension, stop, ev
         for path in packages_in(selection, folder, recursive, stop, report):
             try:
                 report(("status", f"Inspecting {path.name}…"))
-                target, results = add_metadata(path, analyzer, add_extension)
+                target, results = add_metadata(path, analyzer, add_extension,
+                                               custom_metadata=custom_metadata, custom_package=custom_package)
                 report(("saved", path, target, results))
             except ERRORS as exc:
                 report(("error", path, error_text(exc)))
@@ -93,6 +94,8 @@ class MetadataWindow:
         self.catalog = tk.BooleanVar()
         self.extension = tk.BooleanVar()
         self.recursive = tk.BooleanVar()
+        self.custom_metadata = tk.BooleanVar(value=True)
+        self.custom_package = tk.BooleanVar(value=True)
         self.selected_text = tk.StringVar(value="Select one or more CON files, or a folder.")
         self.status = tk.StringVar(value="Ready")
         self.notice = tk.StringVar()
@@ -113,7 +116,12 @@ class MetadataWindow:
                                                command=self.preview, state="disabled")
         self.catalog_check = ttk.Checkbutton(options, text="Look up game origins in Harmonix catalog", variable=self.catalog)
         self.extension_check = ttk.Checkbutton(options, text="Add .rb3con to extensionless files for Explorer", variable=self.extension)
-        for option in (self.recursive_check, self.catalog_check, self.extension_check):
+        self.custom_metadata_check = ttk.Checkbutton(options, text="Use Custom Songs for blank Windows origins",
+                                                     variable=self.custom_metadata)
+        self.custom_package_check = ttk.Checkbutton(options, text="Use Custom Songs for blank CON origins (Onyx)",
+                                                    variable=self.custom_package)
+        for option in (self.recursive_check, self.catalog_check, self.custom_metadata_check,
+                       self.custom_package_check, self.extension_check):
             option.pack(anchor="w")
 
         panes = ttk.Panedwindow(root, orient="vertical")
@@ -182,7 +190,8 @@ class MetadataWindow:
     def add_packages(self, selection, folder, recursive):
         self.discovering = False
         self.status.set("Preparing to add metadata…")
-        self.run_worker(process, selection, folder, recursive, self.catalog.get(), self.extension.get())
+        self.run_worker(process, selection, folder, recursive, self.catalog.get(), self.extension.get(),
+                        self.custom_metadata.get(), self.custom_package.get())
 
     def cancel(self):
         self.add_requested = False
@@ -198,7 +207,8 @@ class MetadataWindow:
 
     def set_busy(self, busy):
         state = ["disabled"] if busy else ["!disabled"]
-        for widget in (self.files_button, self.folder_button, self.catalog_check, self.extension_check):
+        for widget in (self.files_button, self.folder_button, self.catalog_check, self.extension_check,
+                       self.custom_metadata_check, self.custom_package_check):
             widget.state(state)
         self.start_button.state(state if self.packages else ["disabled"])
         self.recursive_check.state(state if self.folder else ["disabled"])

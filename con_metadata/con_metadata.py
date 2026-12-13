@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 import ctypes
 from ctypes import wintypes
+import hashlib
 from html.parser import HTMLParser
 import os
 from pathlib import Path
@@ -33,6 +34,9 @@ ERRORS = (comparator.PackageError, OSError, ValueError, EOFError, KeyError,
           struct.error, subprocess.SubprocessError)
 SCALAR = comparator.MIXER["scalar"]
 FIELDS = comparator.MIXER["fields"]
+DTA_TOKENS = re.compile(comparator.MIXER["TOKEN"].pattern.encode("ascii"))
+CUSTOM_ORIGIN = "Custom Songs"
+CUSTOM_ORIGIN_TAG = "customs"
 
 # Property IDs are shared with Explorer and must stay stable across releases.
 PROPERTIES = {
@@ -104,6 +108,12 @@ ORIGIN_ALIASES = {
     "legorockband": "LEGO Rock Band", "greenday": "Green Day: Rock Band",
     "greendayrockband": "Green Day: Rock Band", "beatles": "The Beatles: Rock Band",
     "beatlesrockband": "The Beatles: Rock Band", "stagetour": "Stage Tour",
+    "rbtpacdc": "AC/DC Live: Rock Band Track Pack",
+    "ghwt": "Guitar Hero World Tour", "ghwtdlc": "Guitar Hero World Tour DLC",
+    "ghm": "Guitar Hero: Metallica", "ghmdlc": "Guitar Hero: Metallica DLC",
+    "ghsh": "Guitar Hero Smash Hits", "ghvh": "Guitar Hero: Van Halen",
+    "gh5": "Guitar Hero 5", "gh5dlc": "Guitar Hero 5 DLC", "bandhero": "Band Hero",
+    "ghwor": "Guitar Hero: Warriors of Rock", "ghwordlc": "Guitar Hero: Warriors of Rock DLC",
     "fnfestival": "Fortnite Festival", "fortnitefestival": "Fortnite Festival",
     "fortnitefestivalexport": "Fortnite Festival", "redoctanegames": "Stage Tour",
 }
@@ -223,9 +233,11 @@ class Analyzer:
         self.numpy = numpy
 
     def read(self, path, scratch):
-        files = comparator.PackageFiles(path, self.onyx, scratch)
+        return self.inspect(comparator.PackageFiles(path, self.onyx, scratch))[1]
+
+    def inspect(self, files):
         songs = files.checked(lambda: comparator.read_songs(files))
-        return [self.read_song(files, song) for song in songs]
+        return songs, [self.read_song(files, song) for song in songs]
 
     def read_song(self, files, song):
         notes = []
@@ -343,7 +355,7 @@ def read_saved_songs(path):
     return songs
 
 
-def save_metadata(path, rows):
+def save_metadata(path, rows, *, notify=True):
     record = serialize(rows)
     if record == read_last_record(path):
         return
@@ -374,7 +386,8 @@ def save_metadata(path, rows):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
         kernel.CloseHandle(handle)
-    notify_explorer(path)
+    if notify:
+        notify_explorer(path)
 
 
 def notify_explorer(path):
@@ -383,16 +396,191 @@ def notify_explorer(path):
     notify(0x00002000, 0x0005, str(path), None)
 
 
-def add_metadata(path, analyzer, add_extension=False):
-    snapshot = path.stat()
-    with TemporaryDirectory(prefix="con-metadata-") as directory:
-        results = analyzer.read(path, Path(directory))
-    current = path.stat()
-    if (current.st_ino, current.st_size, current.st_mtime_ns) != (
-        snapshot.st_ino, snapshot.st_size, snapshot.st_mtime_ns,
-    ):
+def package_snapshot(path):
+    info = path.stat()
+    return info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def check_snapshot(path, snapshot, original_record):
+    if package_snapshot(path) != snapshot:
         raise OSError("The package changed during analysis. Run the scan again.")
-    save_metadata(path, [row for row, _ in results])
+    if read_last_record(path) != original_record:
+        raise OSError("Windows metadata changed during analysis. Run the scan again.")
+
+
+def empty_origin(values):
+    return not values or (len(values) == 1 and isinstance(values[0], str) and not values[0].strip())
+
+
+def fill_dta_origins(data, keys):
+    """Edit only top-level game_origin fields, preserving encoding, comments, and other fields."""
+    try:
+        data.decode("utf-8-sig")
+        encoding = "utf-8"
+    except UnicodeDecodeError:
+        encoding = "cp1252"
+    offset = 3 if data.startswith(b"\xef\xbb\xbf") else 0
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    value = CUSTOM_ORIGIN_TAG.encode("ascii")
+    edits = {}
+    depth = 0
+    for token in DTA_TOKENS.finditer(data.rstrip(b"\x00"), offset):
+        atom = token[0]
+        if atom.isspace() or atom.startswith(b";"):
+            continue
+        if atom == b"(":
+            depth += 1
+            if depth == 1:
+                key, origins = None, []
+            elif depth == 2:
+                field = []
+        elif atom == b")":
+            if depth == 2 and field and field[0][0].strip(b"'").lower() == b"game_origin":
+                origins.append((field, token.start()))
+            elif depth == 1 and key in keys:
+                if key in edits or len(origins) > 1:
+                    raise ValueError(f"Ambiguous game_origin for {key}.")
+                if origins:
+                    tokens, end = origins[0]
+                    if len(tokens) == 1:
+                        edits[key] = (end, end, b" " + value)
+                    elif len(tokens) == 2 and not tokens[1][0].strip(b"'\"").strip():
+                        edits[key] = (*tokens[1].span(), value)
+                    else:
+                        raise ValueError(f"The embedded origin for {key} is already set.")
+                else:
+                    end = token.start()
+                    edits[key] = (end, end, newline + b"   (game_origin " + value + b")" + newline)
+            depth -= 1
+        elif depth == 1 and key is None:
+            key = atom.strip(b"'\"").decode(encoding, errors="replace")
+        elif depth == 2:
+            field.append(token)
+
+    if edits.keys() != keys:
+        raise ValueError("Could not identify every song that needs an embedded origin.")
+    for start, end, value in sorted(edits.values(), reverse=True):
+        data = data[:start] + value + data[end:]
+    return data
+
+
+def file_hashes(directory):
+    hashes = {}
+    for file in directory.rglob("*"):
+        if file.is_file():
+            digest = hashlib.sha256()
+            with file.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            hashes[file.relative_to(directory)] = digest.digest()
+    return hashes
+
+
+def repack_custom_origins(files, songs, keys):
+    if not files.onyx:
+        raise ValueError("Onyx is required to write the embedded origin.")
+    with files.path.open("rb") as source:
+        if source.read(4) != b"CON ":
+            raise ValueError("Embedded origins can only be written to CON packages.")
+
+    files.extract()
+    unpacked = files.scratch / "extracted"
+    dta = files.extracted["songs/songs.dta"]
+    dta.write_bytes(fill_dta_origins(dta.read_bytes(), keys))
+    repacked = files.scratch / "updated.con"
+    comparator.run_tool([files.onyx, "stfs", str(unpacked), "--to", str(repacked)])
+    with repacked.open("rb") as source:
+        if source.read(4) != b"CON ":
+            raise ValueError("Onyx did not produce a CON package.")
+
+    verification = files.scratch / "verification"
+    verification.mkdir()
+    verified = comparator.PackageFiles(repacked, files.onyx, verification)
+    verified.extract()
+    if file_hashes(unpacked) != file_hashes(verification / "extracted"):
+        raise ValueError("The Onyx repack changed package contents.")
+    expected = []
+    for song in songs:
+        fields = song.metadata.copy()
+        if song.key in keys:
+            fields["game_origin"] = [CUSTOM_ORIGIN_TAG]
+        expected.append((song.key, fields))
+    if [(song.key, song.metadata) for song in comparator.read_songs(verified)] != expected:
+        raise ValueError("The repacked song info did not match the requested changes.")
+    return repacked
+
+
+def install_repacked(path, repacked, rows, snapshot, original_record):
+    target = path.resolve(strict=True)
+    with TemporaryDirectory(prefix=".con-metadata-", dir=target.parent) as directory:
+        staging = Path(directory)
+        replacement = staging / "updated.con"
+        backup = staging.with_suffix(".bak")
+        shutil.copyfile(repacked, replacement)
+        original_metadata = str(target) + STREAM
+        try:
+            original_stream = open(original_metadata, "rb")
+        except FileNotFoundError:
+            pass
+        else:
+            with original_stream, open(str(replacement) + STREAM, "wb") as staged_stream:
+                shutil.copyfileobj(original_stream, staged_stream)
+        save_metadata(replacement, rows, notify=False)
+        check_snapshot(target, snapshot, original_record)
+        replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+        replace.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                            wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        replace.restype = wintypes.BOOL
+        if not replace(str(target), str(replacement), str(backup), 0, None, None):
+            error = ctypes.WinError(ctypes.get_last_error())
+            if backup.exists():
+                try:
+                    backup.rename(target)
+                except OSError as exc:
+                    raise OSError(f"Package replacement failed. Original saved at {backup}.") from exc
+            raise error
+        backup.unlink()
+    notify_explorer(path)
+
+
+def preserve_saved_origins(path, results):
+    try:
+        saved = read_saved_songs(path)
+    except (ValueError, KeyError):
+        return
+    if len(saved) != len(results):
+        return
+    for old, (row, _) in zip(saved, results):
+        same_song = all(old.get(pid, "") == row.get(pid, "") for pid in (2, 3, 10))
+        if same_song and old.get(7):
+            row.setdefault(7, old[7])
+
+
+def add_metadata(path, analyzer, add_extension=False, *, custom_metadata=True, custom_package=True):
+    snapshot = package_snapshot(path)
+    original_record = read_last_record(path)
+    with TemporaryDirectory(prefix="con-metadata-") as directory:
+        files = comparator.PackageFiles(path, analyzer.onyx, Path(directory))
+        songs, results = analyzer.inspect(files)
+        preserve_saved_origins(path, results)
+        keys = {song.key for song, (row, _) in zip(songs, results)
+                if row.get(7) in (None, CUSTOM_ORIGIN) and empty_origin(song.metadata.get("game_origin"))}
+        if custom_metadata:
+            for row, _ in results:
+                row.setdefault(7, CUSTOM_ORIGIN)
+        rows = [row for row, _ in results]
+        installed = False
+        if custom_package and keys:
+            try:
+                repacked = repack_custom_origins(files, songs, keys)
+                install_repacked(path, repacked, rows, snapshot, original_record)
+            except ERRORS as exc:
+                results[0][1].append(f"Could not write the embedded origin. {comparator.error_text(exc)}")
+            else:
+                installed = True
+        if not installed:
+            check_snapshot(path, snapshot, original_record)
+            save_metadata(path, rows)
     if add_extension and not path.suffix:
         target = path.with_name(path.name + ".rb3con")
         try:
