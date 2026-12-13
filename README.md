@@ -6,6 +6,7 @@ My playground for Rock Band–related tools.
 - [CON Comparator](con_comparator/README.md) recommends which duplicate Rock Band DLC packages to keep or replace.
 - [CON Metadata](con_metadata/README.md) adds individual song, chart, and audio metadata to Rock Band CONs, with optional File Explorer columns.
 - [CON Mixer](con_mixer/README.md) mixes Rock Band CON audio stems into a stereo MP3.
+- [Create Symbolic Link CON Directory](create_symbolic_link_con_dir/README.md) organizes Xbox 360 DLC packages into folders of symbolic links grouped by song metadata.
 - [Fix Encrypted MOGG](fix_encrypted_mogg/README.md) repairs CON audio that YARG cannot decrypt.
 - [Move Bad YARG Songs](move_bad_songs_yarg/README.md) moves song folders flagged by YARG out of the song library.
 - [Rock Band Content Manager](rb_content_manager/README.md) browses and cleans up Rock Band content in RPCS3.

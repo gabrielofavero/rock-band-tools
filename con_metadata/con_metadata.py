@@ -201,8 +201,10 @@ def has_album_art(files, song):
 
 
 class Analyzer:
-    def __init__(self, catalog=None):
+    def __init__(self, catalog=None, *, inspect_charts=True, inspect_audio=True):
         self.catalog = {} if catalog is None else catalog
+        self.inspect_charts = inspect_charts
+        self.inspect_audio = inspect_audio
         self.ffmpeg = shutil.which("ffmpeg")
         self.ffprobe = shutil.which("ffprobe")
         try:
@@ -249,13 +251,13 @@ class Analyzer:
         }
         row.update({pid: nonnegative(SCALAR(ranks, key)) for pid, key in RANKS.items()})
         parts = stems = None
-        if self.mido:
+        if self.inspect_charts and self.mido:
             try:
                 parts = files.checked(lambda: comparator.chart_parts(files, song, self.mido))
                 row.update({pid: yes_no(part in parts) for pid, part in CHARTS.items()})
             except ERRORS as exc:
                 notes.append(f"Chart: {comparator.error_text(exc)}")
-        else:
+        elif self.inspect_charts:
             notes.append("Chart: install mido to verify playable parts.")
 
         def audio():
@@ -271,14 +273,15 @@ class Analyzer:
                     )
             return None
 
-        try:
-            stems = files.checked(audio)
-            if stems is not None:
-                row.update({pid: yes_no(stem in stems) for pid, stem in STEMS.items()})
-            else:
-                notes.append("Audio: install NumPy and FFmpeg to verify multitrack.")
-        except ERRORS as exc:
-            notes.append(f"Audio: {comparator.error_text(exc)}")
+        if self.inspect_audio:
+            try:
+                stems = files.checked(audio)
+                if stems is not None:
+                    row.update({pid: yes_no(stem in stems) for pid, stem in STEMS.items()})
+                else:
+                    notes.append("Audio: install NumPy and FFmpeg to verify multitrack.")
+            except ERRORS as exc:
+                notes.append(f"Audio: {comparator.error_text(exc)}")
         row[8] = multitrack(parts, stems)
         return {pid: value for pid, value in row.items() if value is not None and value != ""}, notes
 
@@ -319,6 +322,25 @@ def read_last_record(path):
         return b""
     start = tail.rfind(start_marker, 0, end)
     return tail[start:end + len(end_marker)] if start >= 0 else b""
+
+
+def read_saved_songs(path):
+    record = read_last_record(path)
+    if not record:
+        return []
+    text = record.decode("utf-8").removeprefix(RECORD_START).removesuffix(RECORD_END).rstrip("\n")
+    sections = []
+    for section in text.split("\n\n"):
+        row = {}
+        for line in section.split("\n"):
+            prop, value = line.split("\t", 1)
+            row[int(prop)] = value
+        sections.append(row)
+    count = int(sections[0][116])
+    songs = sections if count == 1 else sections[1:]
+    if count < 1 or len(songs) != count:
+        raise ValueError("Saved metadata has an invalid song count.")
+    return songs
 
 
 def save_metadata(path, rows):
