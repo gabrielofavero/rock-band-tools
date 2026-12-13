@@ -10,7 +10,7 @@ python con_dlc_auditor/con_dlc_auditor.pyw --dir 'D:\Games\Rock Band DLCs' --out
 
 | Issue | What the CSV shows |
 | --- | --- |
-| `missing_metadata` | One row per unset field in a song. The audit checks title, artist, album, genre, release year, song ID, game origin, and internal song path. |
+| `missing_metadata` | One row per unset field in a song. The audit checks title, artist, album, genre, release year, song ID, game origin, and internal song path. Early Rock Band metadata can use a numeric `context` identifier in place of `song_id`. |
 | `artist_spelling` | Every affected song when artist names differ in capitalization, spacing, punctuation, or accents. `preferred_artist` is a suggestion when the recognized release tags or export credits agree on one spelling. |
 | `possible_duplicate` | One row per pair with both files and song keys. Matching accounts for punctuation, accents, spacing, `ft` versus `feat`, and feature credits placed in the artist or title. Titles of at least ten normalized characters can also match by a single typo. Distinct featured artists, numbered parts, and labeled editions such as live and RB3 versions stay separate. |
 | `unreadable_package`, `unsupported_package`, `scan_error` | Packages and paths the audit could not read, including PS3 PKGs. |

@@ -90,13 +90,15 @@ ARTIST_PLACEHOLDERS = ("unknown artist", "unknown", "n/a", "none", "-")
 
 
 def required_fields(song, track):
+    legacy_id = (SCALAR(song.metadata, "format") in ("", "2", "3")
+                 and re.fullmatch(r"[1-9][0-9]*", SCALAR(song.metadata, "context")))
     return {
         "name": missing(track.title),
         "artist": missing(track.artist, ARTIST_PLACEHOLDERS),
         "album_name": missing(SCALAR(song.metadata, "album_name"), ("unknown album", "unknown", "n/a", "-")),
         "genre": missing(SCALAR(song.metadata, "genre"), ("unknown", "n/a", "-")),
         "year_released": missing(SCALAR(song.metadata, "year_released"), ("0", "0000", "unknown", "n/a", "-")),
-        "song_id": missing(track.song_id, ("0", "n/a", "-")),
+        "song_id": not legacy_id and missing(track.song_id, ("0", "n/a", "-")),
         "game_origin": missing(track.source, ("unknown", "n/a", "-")),
         "song.name": missing(song.base),
     }
