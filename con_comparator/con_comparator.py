@@ -316,31 +316,43 @@ def sample_stems(ogg, song, count, groups, ffmpeg, ffprobe, np):
     return stems
 
 
-def audio_stems(files, song, ffmpeg, ffprobe, np):
+def read_vorbis_source(files, song, *, scratch=None):
+    """Locate the Ogg stream and read its identification header."""
     name = song.base + ".mogg"
     header = files.read(name, 8)
     version, offset = struct.unpack("<II", header)
-    ogg = files.scratch / "audio.ogg"
+    scratch = files.scratch if scratch is None else scratch
+    ogg = scratch / "audio.ogg"
     if version == 10:
         if offset < 20:
             raise PackageError("Invalid unencrypted MOGG header")
         prefix = files.read(name, offset + 256)[offset:]
-        count = vorbis_channels(prefix)
     else:
         if not files.onyx:
             raise PackageError("Onyx is required to inspect encrypted MOGG audio")
-        encrypted = files.scratch / "audio.mogg"
+        encrypted = scratch / "audio.mogg"
         encrypted.write_bytes(files.read(name))
         MIXER["unwrap_mogg"](files.onyx, encrypted, ogg)
         with ogg.open("rb") as source:
-            count = vorbis_channels(source.read(256))
+            prefix = source.read(256)
+    return name, ogg, offset if version == 10 else None, prefix
+
+
+def inspect_audio_stems(files, song, vorbis, ffmpeg, ffprobe, np, *, verify_mix=False):
+    name, ogg, offset, prefix = vorbis
+    count = vorbis_channels(prefix)
     groups, _ = MIXER["channel_map"](song.audio_map, count)
     music = {key: channels for key, channels in groups.items() if key != "crowd" and channels}
-    if len(music) < 2:
+    if len(music) < 2 and not verify_mix:
         return ()
-    if version == 10:
+    if offset is not None:
         ogg.write_bytes(files.read(name)[offset:])
     return sample_stems(ogg, song, count, music, ffmpeg, ffprobe, np)
+
+
+def audio_stems(files, song, ffmpeg, ffprobe, np):
+    vorbis = read_vorbis_source(files, song)
+    return inspect_audio_stems(files, song, vorbis, ffmpeg, ffprobe, np)
 
 
 def inspect_song(pair, onyx, ffmpeg, ffprobe, np, mido):

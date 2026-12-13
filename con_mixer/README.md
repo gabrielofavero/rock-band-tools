@@ -12,7 +12,9 @@
 
 Double-click `con_mixer.pyw` or run `python .\con_mixer.pyw` without arguments to open the GUI. Use **Add songs** to select one or more packages, including files without an extension. Pick a preset or choose **Manual** to keep or exclude selected stems. Choose whether to save each MP3 alongside its source package or send all MP3s to a shared folder, then select **Export MP3s**.
 
-The export log shows each result. Existing MP3s are preserved, and the batch continues when a package fails. Use the command-line `--song` option to select a track from a package that contains multiple songs.
+GUI exports use `Artist - Song.mp3` by default. Check **Include preset in filename** to use names like `Artist - Song - Drumless Track.mp3`. Check **Replace existing MP3s** to replace a matching file after the new mix encodes successfully. With replacement unchecked, the export log reports the collision and the batch continues.
+
+The export log shows each result. Use the command-line `--song` option to select a track from a package that contains multiple songs.
 
 ## Command-line preset mixes
 

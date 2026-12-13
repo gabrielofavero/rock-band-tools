@@ -422,7 +422,7 @@ def cover_image(files, base, override, onyx, ffmpeg, temporary):
     return None
 
 
-def encode_mp3(ffmpeg, pcm, cover, output, tags, source_rate, sample_rate, bitrate, peak):
+def encode_mp3(ffmpeg, pcm, cover, output, tags, source_rate, sample_rate, bitrate, peak, *, replace_existing=False):
     command = [
         ffmpeg, "-nostdin", "-v", "error", "-f", "f32le", "-ar", str(source_rate),
         "-ac", "2", "-i", str(pcm),
@@ -445,16 +445,18 @@ def encode_mp3(ffmpeg, pcm, cover, output, tags, source_rate, sample_rate, bitra
     with tempfile.TemporaryDirectory(prefix=".con-mixer-", dir=output.parent) as stage:
         staged = Path(stage) / "mix.mp3"
         run_tool("Encoding MP3", [*command, str(staged)])
-        # Publish a complete file while keeping any existing destination intact.
-        if os.name == "nt":
+        # Publish only after encoding succeeds, using a no-clobber operation by default.
+        if replace_existing:
+            staged.replace(output)
+        elif os.name == "nt":
             staged.rename(output)
         else:
             os.link(staged, output)
 
 
-def mix_package(args, np, *, output_dir=Path(".")):
+def mix_package(args, np, *, output_dir=Path("."), include_preset=True, replace_existing=False):
     package = args.package.resolve()
-    if args.output is not None and args.output.exists():
+    if not replace_existing and args.output is not None and args.output.exists():
         raise MixError(f"Output already exists: {args.output.absolute()}")
     with package.open("rb") as stream:
         if stream.read(4) not in (b"CON ", b"LIVE", b"PIRS"):
@@ -481,9 +483,12 @@ def mix_package(args, np, *, output_dir=Path(".")):
         if mogg is None:
             raise MixError("Could not find the song's MOGG at the path in songs.dta.")
         tags = make_tags(info, args, preset)
-        output = (args.output or output_dir / default_output(tags, args.package, preset)).absolute()
-        if output.exists():
+        filename_preset = preset if include_preset else None
+        output = (args.output or output_dir / default_output(tags, args.package, filename_preset)).absolute()
+        if not replace_existing and output.exists():
             raise MixError(f"Output already exists: {output}")
+        if replace_existing and output.resolve() == package:
+            raise MixError(f"The output path matches the source package: {output}")
         ogg = temporary / "audio.ogg"
         unwrap_mogg(onyx, mogg, ogg)
         count, source_rate = get_audio_format(ffprobe, ogg)
@@ -506,7 +511,10 @@ def mix_package(args, np, *, output_dir=Path(".")):
             raise MixError("The selected audio is silent after applying the song's channel levels.")
         sample_rate, bitrate = mp3_settings(ogg, frames, source_rate, selected_channels, active)
         cover = cover_image(files, base, args.cover, onyx, ffmpeg, temporary)
-        encode_mp3(ffmpeg, pcm, cover, output, tags, source_rate, sample_rate, bitrate, peak)
+        encode_mp3(
+            ffmpeg, pcm, cover, output, tags, source_rate, sample_rate, bitrate, peak,
+            replace_existing=replace_existing,
+        )
     return output, bitrate
 
 
@@ -578,7 +586,7 @@ def cli_main(argv=None):
 MIX_CHOICES = {"Manual": None, **{preset.title: key for key, preset in PRESETS.items()}}
 
 
-def export_batch(packages, output_dir, preset, keep, discard, events):
+def export_batch(packages, output_dir, preset, keep, discard, events, *, include_preset, replace_existing):
     try:
         import numpy as np
     except ImportError:
@@ -594,7 +602,10 @@ def export_batch(packages, output_dir, preset, keep, discard, events):
             preset_tag="album", remove_track_number=None, tag=[], cover=None, onyx=None,
         )
         try:
-            output, bitrate = mix_package(args, np, output_dir=output_dir or package.parent)
+            output, bitrate = mix_package(
+                args, np, output_dir=output_dir or package.parent,
+                include_preset=include_preset, replace_existing=replace_existing,
+            )
         except Exception as exc:
             events.put((f"Failed: {exc}", None))
         else:
@@ -618,6 +629,8 @@ class MixerWindow:
         self.stems = {stem: tk.BooleanVar() for stem in STEMS}
         self.destination = tk.StringVar(value="source")
         self.folder = tk.StringVar()
+        self.include_preset = tk.BooleanVar(value=False)
+        self.replace_existing = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Ready")
 
         root.title("CON Mixer")
@@ -665,7 +678,7 @@ class MixerWindow:
                 row=row + 1, column=column, sticky="w",
             )
 
-        output = ttk.LabelFrame(main, text="Output folder", padding=8)
+        output = ttk.LabelFrame(main, text="MP3 output", padding=8)
         output.grid(row=2, sticky="ew", pady=(8, 0))
         output.columnconfigure(0, weight=1)
         ttk.Radiobutton(
@@ -680,6 +693,12 @@ class MixerWindow:
         self.folder_entry.grid(row=2, column=0, sticky="ew", padx=(0, 6))
         self.browse = ttk.Button(output, text="Browse…", command=self.choose_folder)
         self.browse.grid(row=2, column=1, sticky="e")
+        ttk.Checkbutton(output, text="Include preset in filename", variable=self.include_preset).grid(
+            row=3, column=0, sticky="w", pady=(6, 0),
+        )
+        ttk.Checkbutton(output, text="Replace existing MP3s", variable=self.replace_existing).grid(
+            row=4, column=0, sticky="w",
+        )
         self.update_destination()
 
         actions = ttk.Frame(main)
@@ -760,7 +779,10 @@ class MixerWindow:
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
-        Thread(target=export_batch, args=(packages, output_dir, preset, keep, discard, self.events)).start()
+        Thread(
+            target=export_batch, args=(packages, output_dir, preset, keep, discard, self.events),
+            kwargs={"include_preset": self.include_preset.get(), "replace_existing": self.replace_existing.get()},
+        ).start()
         self.root.after(100, self.read_events)
 
     def read_events(self):
