@@ -1,4 +1,4 @@
-"""Audit Rock Band DLC metadata and write the findings to a CSV."""
+"""Audit Rock Band DLC metadata and charts and write the findings to a CSV."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from con_comparator import con_comparator as comparator
+from rock_band_difficulty import chart_difficulties, chart_findings
 
 
 SCALAR = comparator.MIXER["scalar"]
@@ -44,7 +45,8 @@ FILENAME_COPY = re.compile(r" \((?:[2-9]|[1-9]\d+)\)$")
 PKG_MAGIC = b"\x7fPKG"
 TRACK_FIELDS = ("file", "song_key", "artist", "title", "song_id", "source")
 CSV_FIELDS = ("issue", *TRACK_FIELDS, "field", "preferred_artist", "match_basis",
-              *("related_" + field for field in TRACK_FIELDS), "details")
+              *("related_" + field for field in TRACK_FIELDS), "details",
+              "instrument", "difficulty", "matching_difficulty")
 
 
 @dataclass(frozen=True)
@@ -217,7 +219,7 @@ def duplicate_findings(groups):
                 yield finding("possible_duplicate", first.track, match_basis=basis, details=reason, **related)
 
 
-def inspect_package(path, scratch, onyx):
+def inspect_package(path, scratch, onyx, mido):
     try:
         with path.open("rb") as package:
             magic = package.read(4)
@@ -228,22 +230,41 @@ def inspect_package(path, scratch, onyx):
                 return [], "unreadable_package", "File does not have an Xbox 360 STFS header."
             return None, "", ""
 
-        files = comparator.PackageFiles(path, None, scratch)
-        try:
-            songs = comparator.read_songs(files, allow_incomplete=True)
-        except ERRORS:
-            if onyx is None:
-                raise
-            with TemporaryDirectory(dir=scratch) as retry:
-                files = comparator.PackageFiles(path, onyx, Path(retry))
-                files.extract()
-                songs = comparator.read_songs(files, allow_incomplete=True)
-        return songs, "", ""
+        if onyx is None:
+            files = comparator.PackageFiles(path, None, scratch)
+            return inspect_songs(files, mido), "", ""
+        with TemporaryDirectory(dir=scratch) as retry:
+            files = comparator.PackageFiles(path, onyx, Path(retry))
+            return inspect_songs(files, mido), "", ""
     except ERRORS as exc:
         return [], "unreadable_package", comparator.error_text(exc)
 
 
-def audit(folder, progress=None):
+def inspect_songs(files, mido):
+    songs = files.checked(lambda: comparator.read_songs(files, allow_incomplete=True))
+    inspected = []
+    for song in songs:
+        findings = []
+        if mido is not None:
+            try:
+                if not song.base:
+                    raise ValueError("No internal song path in songs.dta.")
+                charts = files.checked(lambda: chart_difficulties(files.read(song.base + ".mid"), mido))
+                findings = list(chart_findings(*charts))
+            except ERRORS as exc:
+                findings = [{"issue": "unreadable_chart", "details": comparator.error_text(exc)}]
+        inspected.append((song, findings))
+    return inspected
+
+
+def audit(folder, progress=None, *, metadata_only=False):
+    mido = None
+    if not metadata_only:
+        try:
+            import mido
+        except ImportError as exc:
+            raise ValueError("Install mido for chart checks with python -m pip install mido.") from exc
+
     artists = defaultdict(list)
     matches = defaultdict(list)
     results = []
@@ -264,7 +285,7 @@ def audit(folder, progress=None):
         onyx = None
 
     with TemporaryDirectory(prefix="con-dlc-audit-") as scratch, ThreadPoolExecutor(max_workers=8) as pool:
-        inspected = pool.map(lambda path: inspect_package(path, Path(scratch), onyx), paths)
+        inspected = pool.map(lambda path: inspect_package(path, Path(scratch), onyx, mido), paths)
         for done, (path, (songs, issue, detail)) in enumerate(zip(paths, inspected), 1):
             if progress and (done % 25 == 0 or done == len(paths)):
                 progress(done, len(paths))
@@ -278,8 +299,9 @@ def audit(folder, progress=None):
                 track = Track(file)
                 results.append(finding(issue, track, details=detail))
                 candidates.append(track)
-            for song in songs:
+            for song, chart_rows in songs:
                 track = Track(file, song.key, song.artist, song.title, SCALAR(song.metadata, "song_id"), song.source)
+                results.extend(finding(track=track, **row) for row in chart_rows)
                 gaps = required_fields(song, track)
                 for field, absent in gaps.items():
                     if absent:
@@ -399,16 +421,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, help="DLC folder to audit without a folder picker")
     parser.add_argument("--output", type=Path, help="CSV destination (default: audit_dlcs.csv in the DLC folder)")
+    parser.add_argument("--metadata-only", action="store_true", help="skip MIDI difficulty checks")
     args = parser.parse_args()
     if args.dir is None:
         if args.output is not None:
             parser.error("--output requires --dir")
+        if args.metadata_only:
+            parser.error("--metadata-only requires --dir")
         return gui()
     if not args.dir.is_dir():
         parser.error(f"DLC folder does not exist: {args.dir}")
     output = args.output or args.dir / "audit_dlcs.csv"
     try:
-        report = audit(args.dir)
+        report = audit(args.dir, metadata_only=args.metadata_only)
         write_csv(output, report[0])
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")

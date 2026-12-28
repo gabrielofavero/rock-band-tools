@@ -4,7 +4,8 @@ My playground for Rock Band–related tools.
 
 - [Compare PKG and CON](compare_pkg_con/README.md) compares PS3 and Xbox 360 song packages by filename.
 - [CON Comparator](con_comparator/README.md) recommends which duplicate Rock Band DLC packages to keep or replace.
-- [CON DLC Auditor](con_dlc_auditor/README.md) writes a CSV of missing song metadata, artist spelling variants, and possible duplicate songs.
+- [CON DLC Auditor](con_dlc_auditor/README.md) writes a CSV of missing song metadata, artist spelling variants, possible duplicate songs, and missing or duplicated instrument difficulties.
+- [CON Difficulty Repair](con_difficulty_repair/README.md) uses the audit CSV to regenerate duplicated lower difficulties with Onyx.
 - [CON Encrypted MOGG Fixer](con_encrypted_mogg_fixer/README.md) repairs CON audio that YARG cannot decrypt.
 - [CON Metadata](con_metadata/README.md) adds individual song, chart, and audio metadata to Rock Band CONs, with optional File Explorer columns.
 - [CON Mixer](con_mixer/README.md) mixes Rock Band CON audio stems into a stereo MP3.

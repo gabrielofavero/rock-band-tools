@@ -7,7 +7,6 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import csv
 from dataclasses import dataclass, field
-from io import BytesIO
 from itertools import chain
 import json
 import os
@@ -26,6 +25,8 @@ if sys.path[0] != str(ROOT):
     sys.path.insert(0, str(ROOT))
 
 from rename_rb_files import stfs
+from rock_band_difficulty import MIDI_PARTS, chart_findings, chart_signatures, parse_midi
+
 MIXER = runpy.run_path(str(ROOT / "con_mixer" / "con_mixer.pyw"))
 PackageError = MIXER["MixError"]
 PACKAGE_SUFFIXES = {".con", ".rb3con", ".live", ".pirs"}
@@ -36,28 +37,6 @@ OFFICIAL_SOURCE = re.compile(
     r"|gh(?:[1-6]|wt|m|sh|vh|wor)|stagetour|fnfestival|fortnitefestival)"
 )
 FEATURING = re.compile(r"\b(?:feat\.?|ft\.?|featuring)\s+", re.I)
-GEMS = {base + lane for base in (60, 72, 84, 96) for lane in range(-1, 6)}
-STRINGS = {base + string for base in (24, 48, 72, 96) for string in range(6)}
-VOCAL_PITCHES = set(range(36, 85))
-MIDI_PARTS = {
-    "PART GUITAR": ("Guitar", "guitar", GEMS),
-    "PART BASS": ("Bass", "bass", GEMS),
-    "PART DRUMS": ("Drums", "drum", GEMS),
-    "PART DRUMS_2X": ("Drums", "drum", GEMS),
-    "PART KEYS": ("Keys", "keys", GEMS),
-    "PART REAL_GUITAR": ("Pro Guitar", "real_guitar", STRINGS),
-    "PART REAL_GUITAR_22": ("Pro Guitar", "real_guitar", STRINGS),
-    "PART REAL_BASS": ("Pro Bass", "real_bass", STRINGS),
-    "PART REAL_BASS_22": ("Pro Bass", "real_bass", STRINGS),
-    "PART RHYTHM": ("Rhythm Guitar", "rhythm", GEMS),
-    "PART GUITAR COOP": ("Co-op Guitar", "guitar_coop", GEMS),
-    "PART VOCALS": ("Vocals", "vocals", VOCAL_PITCHES),
-    "HARM1": ("Vocals", "vocals", VOCAL_PITCHES),
-    "HARM2": ("Harmony 2", "vocals", VOCAL_PITCHES),
-    "HARM3": ("Harmony 3", "vocals", VOCAL_PITCHES),
-}
-for difficulty in "EMHX":
-    MIDI_PARTS[f"PART REAL_KEYS_{difficulty}"] = ("Pro Keys", "real_keys", set(range(48, 73)))
 
 
 @dataclass
@@ -92,6 +71,7 @@ class Inspection:
     stems: tuple[str, ...] | None = None
     parts: frozenset[str] | None = None
     notes: list[str] = field(default_factory=list)
+    missing_difficulties: bool | None = None
 
 
 @dataclass
@@ -244,8 +224,10 @@ def source_info(song):
 
 
 def chart_parts(files, song, mido):
-    raw = files.read(song.base + ".mid")
-    midi = mido.MidiFile(file=BytesIO(raw))
+    return playable_parts(parse_midi(files.read(song.base + ".mid"), mido), song)
+
+
+def playable_parts(midi, song):
     ranks = MIXER["fields"](song.metadata.get("rank", []))
     scalar = MIXER["scalar"]
     harmony_parts = scalar(song.audio_map, "vocal_parts") or scalar(song.metadata, "vocal_parts")
@@ -265,6 +247,14 @@ def chart_parts(files, song, mido):
     if not playable:
         raise PackageError("MIDI has no recognizable playable notes")
     return frozenset(playable)
+
+
+def inspect_chart(files, song, mido):
+    midi = parse_midi(files.read(song.base + ".mid"), mido)
+    parts = playable_parts(midi, song)
+    missing_difficulties = any(row["issue"] == "missing_difficulty"
+                               for row in chart_findings(*chart_signatures(midi)))
+    return parts, missing_difficulties
 
 
 def vorbis_channels(header):
@@ -364,20 +354,24 @@ def inspect_song(pair, onyx, ffmpeg, ffprobe, np, mido):
     result = Inspection(official, source)
     with TemporaryDirectory(prefix="con-compare-") as scratch:
         files = PackageFiles(package.path, onyx, Path(scratch))
-        checks = {
-            "parts": lambda: chart_parts(files, song, mido),
-            "stems": lambda: audio_stems(files, song, ffmpeg, ffprobe, np),
-        }
-        for field_name, check in checks.items():
-            try:
-                setattr(result, field_name, files.checked(check))
-            except (ValueError, OSError, EOFError, KeyError, struct.error, subprocess.SubprocessError, PackageError) as exc:
-                result.notes.append(f"{field_name.capitalize()}: {error_text(exc)}")
+        errors = (ValueError, OSError, EOFError, KeyError, struct.error, subprocess.SubprocessError, PackageError)
+        try:
+            result.parts, result.missing_difficulties = files.checked(lambda: inspect_chart(files, song, mido))
+        except errors as exc:
+            result.notes.append(f"MIDI: {error_text(exc)}")
+        try:
+            result.stems = files.checked(lambda: audio_stems(files, song, ffmpeg, ffprobe, np))
+        except errors as exc:
+            result.notes.append(f"Stems: {error_text(exc)}")
     return result
 
 
 def compare_quality(first, second):
     """Return 1 for first, -1 for second, 0 for a tie, or None for missing evidence."""
+    if first.missing_difficulties is None or second.missing_difficulties is None:
+        return None, "Difficulty coverage could not be determined for both copies."
+    if first.missing_difficulties != second.missing_difficulties:
+        return (-1 if first.missing_difficulties else 1), "has all difficulties for its charted instruments."
     if first.stems is None or second.stems is None:
         return None, "Independent instrument audio could not be determined for both copies."
     if bool(first.stems) != bool(second.stems):
@@ -393,7 +387,7 @@ def compare_quality(first, second):
     if first.official != second.official:
         source = first.source if first.official else second.source
         return (1 if first.official else -1), f"has an official game source ({source})."
-    return 0, "Both copies tie on instrument stems, number of playable parts, and official game source. Keep the library copy."
+    return 0, "Both copies tie on difficulty coverage, instrument stems, number of playable parts, and official game source. Keep the library copy."
 
 
 def explain(new, old):
@@ -404,7 +398,8 @@ def explain(new, old):
         return "Keep", f"Library copy {reason}"
     if preference == 0:
         return "Keep", reason
-    if new.stems is None or old.stems is None or new.parts is None or old.parts is None:
+    if (new.missing_difficulties is None or old.missing_difficulties is None
+            or new.stems is None or old.stems is None or new.parts is None or old.parts is None):
         return "Review", reason
     if new.official is True:
         return "Review", "Incoming source is official and the library source could not be verified."

@@ -16,9 +16,10 @@ The first folder contains the potential replacements. The second folder contains
 
 ## How it chooses
 
-1. Prefer the package with independent instrument audio. The tool uses the package's channel assignments and samples up to four sections of decoded audio. It looks for an audible instrument stem distinct from another music group. This checks whether the audio is separable. The origin of the stems is outside the scope of that check.
-2. If both have independent audio or both lack it, prefer more playable MIDI parts. The count includes extra harmony voices, keys and separate Pro Keys, Pro Guitar and Pro Bass charts. A vocal harmony lead counts with lead vocals.
-3. If the part counts also tie, prefer a recognized official game source, such as Stage Tour, Fortnite Festival or Rock Band DLC. The tool checks embedded source tags and export credits.
+1. Prefer the package with all difficulties for its charted instruments. The tool uses the [CON DLC Auditor](../con_dlc_auditor/README.md) rules to detect missing difficulties. If both copies have missing difficulties or both have full coverage, continue to the next check. An unreadable chart sends the pair to review.
+2. Prefer independent instrument audio. The tool uses the package's channel assignments and samples up to four sections of decoded audio. It looks for an audible instrument stem distinct from another music group. This checks whether the audio is separable. The origin of the stems is outside the scope of that check.
+3. If both have independent audio or both lack it, prefer more playable MIDI parts. The count includes extra harmony voices, keys and separate Pro Keys, Pro Guitar and Pro Bass charts. A vocal harmony lead counts with lead vocals.
+4. If the part counts also tie, prefer a recognized official game source, such as Stage Tour, Fortnite Festival or Rock Band DLC. The tool checks embedded source tags and export credits.
 
 **Replace** means the incoming package wins. **Keep** means the library package wins or the evidence leaves the incoming copy with no advantage. **Review** flags a decision that depends on missing evidence, several matches, or a package containing multiple songs. **No match** means no matching song was found in the readable library packages.
 

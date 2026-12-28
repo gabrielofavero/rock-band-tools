@@ -58,11 +58,12 @@ The renamer groups copies such as `Name` and `Name (2)` by filename and format.
 For Xbox 360 packages, the [CON Comparator](../con_comparator/README.md) verifies
 that each package contains the same single song and ranks the copies in this order.
 
-1. Independent instrument audio
-2. More playable parts, including extra harmony voices and keys
-3. An official game source
+1. All difficulties for the copy's charted instruments. If both copies lack any difficulty or both have full coverage, move to the next check.
+2. Independent instrument audio
+3. More playable parts, including extra harmony voices and keys
+4. An official game source
 
-If those three rules tie, the larger file wins. On equal size, the most recently
+If those checks tie, the larger file wins. On equal size, the most recently
 modified file wins. On a complete tie, the clean filename wins if present.
 PS3 PKG collisions use the size, modification time and filename rules.
 
