@@ -1,21 +1,32 @@
 # Rock Band Tools
 
-My playground for Rock Band–related tools.
+## Verify and compare
 
-- [Compare PKG and CON](compare_pkg_con/README.md) compares PS3 and Xbox 360 song packages by filename.
-- [CON Comparator](con_comparator/README.md) recommends which duplicate Rock Band DLC packages to keep or replace.
-- [CON DLC Auditor](con_dlc_auditor/README.md) writes a CSV of missing song metadata, artist spelling variants, possible duplicate songs, and missing or duplicated instrument difficulties.
-- [CON Difficulty Repair](con_difficulty_repair/README.md) uses the audit CSV to regenerate duplicated lower difficulties with Onyx.
-- [CON Encrypted MOGG Fixer](con_encrypted_mogg_fixer/README.md) repairs CON audio that YARG cannot decrypt.
-- [CON Metadata](con_metadata/README.md) adds individual song, chart, and audio metadata to Rock Band CONs, with optional File Explorer columns.
-- [CON Mixer](con_mixer/README.md) mixes Rock Band CON audio stems into a stereo MP3.
-- [CON Repack Verifier](con_repack_verifier/README.md) compares repaired CON packages with their backups.
-- [CON Symbolic Link Directory Creator](con_symbolic_link_dir_creator/README.md) organizes Xbox 360 DLC packages into folders of symbolic links grouped by song metadata.
-- [Move Bad YARG Songs](move_bad_songs_yarg/README.md) moves song folders flagged by YARG out of the song library.
-- [Rock Band Content Manager](rb_content_manager/README.md) browses and cleans up Rock Band content in RPCS3.
-- [Rock Band Song Renamer](rename_rb_files/README.md) renames DLC packages to their in-game artist and song names.
-- [RhythmVerse Tools](search_rhythmverse/README.md) finds and browses chart links for Spotify playlist tracks and validates downloaded packages.
-- [Stage Tour Song Converter](stage_tour_song_converter/README.md) exports Stage Tour songs as Onyx projects or Rock Band 3 CONs.
+- [Audit CON metadata and charts](verify/audit_con_library/README.md) for missing fields, artist spelling variants, possible duplicate songs, and missing or copied difficulties.
+- [Compare DLC libraries](verify/compare_dlc_libraries/README.md) by PS3 PKG and Xbox 360 CON filename, or rank duplicate Xbox 360 CONs to choose which copy to keep.
+- [Verify CON audio repairs](verify/verify_con_audio_repairs/README.md) against the original backups.
+
+## Repair
+
+- [Regenerate duplicate CON difficulties](repair/regenerate_con_difficulties/README.md) with Onyx using findings from the audit CSV.
+- [Fix CON audio for YARG](repair/fix_con_audio_for_yarg/README.md) for packages YARG cannot load because of their MOGG audio.
+
+## Convert and export
+
+- [Mix CON audio stems to MP3](convert/con_stems_to_mp3/README.md) with selectable instruments and practice presets.
+- [Convert Stage Tour songs to Rock Band](convert/stage_tour_to_rock_band/README.md) as Onyx projects or Xbox 360 Rock Band 3 CONs.
+
+## Manage libraries
+
+- [Rename DLC by artist and song title](library/rename_dlc_by_artist_and_title/README.md) and back up duplicate copies.
+- [Add CON metadata for Windows Explorer](library/add_con_explorer_metadata/README.md) to show song, chart, and audio details.
+- [Group CONs by metadata with symlinks](library/group_cons_with_symlinks/README.md) to browse the same files in different categories.
+- [Quarantine song folders flagged by YARG](library/quarantine_yarg_songs/README.md) by moving them out of the active library.
+- [Manage Rock Band content in RPCS3](library/manage_rpcs3_rock_band_content/README.md) to browse installed songs, find duplicates, and clean up content.
+
+## Discover and check downloads
+
+- [Find RhythmVerse charts for Spotify playlists](discover/rhythmverse/README.md), browse saved links, and validate downloaded packages against the playlists and your existing library.
 
 ## License
 

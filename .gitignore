@@ -33,6 +33,7 @@ validation-report.csv
 audit_dlcs.csv
 .con-mixer-*/
 *.log
+/con_metadata/.explorer-build/
 
 # Local game data, DLC, and exported song assets
 ProjectRebirth_Data/
