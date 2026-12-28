@@ -6,8 +6,8 @@ Flow
 1. Read the configured download folder(s) and every CSV in the playlists folder.
 2. Normalise each "Artist - Song" pair (lowercase, drop "(...)" and "- suffix").
 3. Build a search pool: playlist songs, de-duplicated, minus what you already own.
-4. Plan the queries: artists with 2+ songs get one paged search, everything else is
-   searched by song name.
+4. Plan the queries: group songs by artist where possible and use artist searches
+   for titles too short to query directly.
 5. Ask for confirmation, then hit the public search API.
 6. Write ``results.json`` (name / artist / download links) and grow
    ``search-history.json``.
@@ -28,11 +28,13 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 RHYTHMVERSE_BASE = "https://rhythmverse.co"
 DEFAULT_API_URL = f"{RHYTHMVERSE_BASE}/api/all/songfiles/search/live"
+MIN_SEARCH_TEXT_LENGTH = 3
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -709,27 +711,33 @@ def filter_by_history(
 
 def build_plan(songs: Sequence[Song], min_group: int) -> tuple[list[Query], list[Song]]:
     groups: "OrderedDict[str, list[Song]]" = OrderedDict()
-    ungrouped: list[Song] = []
+    name_queries: list[Query] = []
+    unsearchable: list[Song] = []
     for song in songs:
-        if song.search_artist:
-            groups.setdefault(song.search_artist, []).append(song)
+        artist = song.search_artist
+        if len(artist) < MIN_SEARCH_TEXT_LENGTH and len(song.norm_name) < MIN_SEARCH_TEXT_LENGTH:
+            credits = map(normalize, split_artists(song.artist))
+            artist = next((credit for credit in credits if len(credit) >= MIN_SEARCH_TEXT_LENGTH), "")
+        if len(artist) >= MIN_SEARCH_TEXT_LENGTH:
+            groups.setdefault(artist, []).append(song)
+        elif len(song.norm_name) >= MIN_SEARCH_TEXT_LENGTH:
+            name_queries.append(Query(text=song.norm_name, kind="name", songs=[song]))
         else:
-            ungrouped.append(song)
+            unsearchable.append(song)
 
     artist_queries: list[Query] = []
-    name_queries: list[Query] = []
     for artist_key in sorted(groups):
         members = groups[artist_key]
-        if len(members) >= max(2, min_group):
+        if len(members) >= max(2, min_group) or any(
+            len(song.norm_name) < MIN_SEARCH_TEXT_LENGTH for song in members
+        ):
             artist_queries.append(Query(text=artist_key, kind="artist", songs=members))
         else:
             for song in members:
                 name_queries.append(Query(text=song.norm_name, kind="name", songs=[song]))
-    for song in ungrouped:
-        name_queries.append(Query(text=song.norm_name, kind="name", songs=[song]))
 
     name_queries.sort(key=lambda query: query.text)
-    return artist_queries + name_queries, ungrouped
+    return artist_queries + name_queries, unsearchable
 
 
 # --------------------------------------------------------------------------
@@ -1118,7 +1126,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-requests", type=int, help="Hard cap on API requests for this run.")
     parser.add_argument("--yes", "-y", action="store_true", help="Skip the confirmation prompt.")
     parser.add_argument("--dry-run", action="store_true", help="Only build and print the plan.")
-    parser.add_argument("--fresh", action="store_true", help="Ignore an existing results.json.")
+    results_mode = parser.add_mutually_exclusive_group()
+    results_mode.add_argument("--fresh", action="store_true",
+                              help="Replace results.json with matches from this run.")
+    results_mode.add_argument("--merge-results", action="store_true",
+                              help="Keep earlier matches in results.json without prompting.")
     parser.add_argument("--verbose", "-v", action="store_true", help="Print every query.")
     return parser.parse_args(argv)
 
@@ -1207,9 +1219,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\nNothing left to search for this history mode.")
         return 0
 
-    queries, ungrouped = build_plan(pool, int(config.get("min_artist_group_size") or 2))
-    if ungrouped:
-        print(f"! {len(ungrouped)} song(s) had no artist; they will be searched by name.")
+    queries, unsearchable = build_plan(pool, int(config.get("min_artist_group_size") or 2))
+    if unsearchable:
+        print(f"! {len(unsearchable)} song(s) skipped because neither the title nor a credited "
+              f"artist has {MIN_SEARCH_TEXT_LENGTH} search characters:")
+        for song in unsearchable:
+            print(f"    {song.artist or '(no artist)'} - {song.name}")
+    if not queries:
+        return 0
 
     print(f"\nPool      : {len(pool)} song(s) selected "
           f"(history mode: {mode if history_total else 'fresh'})")
@@ -1253,10 +1270,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\nDry run finished, no requests were made.")
         return 0
 
+    results_existing = load_json_file(results_path, list)
+    replace_results = args.fresh
+    if results_existing and not (args.fresh or args.merge_results or args.yes):
+        results_mode = prompt_choice(
+            "\nHow should we save results.json?",
+            [
+                ("replace", "Replace it with matches from this run"),
+                ("merge", f"Merge with the {len(results_existing)} saved song(s)"),
+                ("cancel", "Cancel"),
+            ],
+            default="cancel",
+        )
+        if results_mode == "cancel":
+            print("Cancelled.")
+            return 0
+        replace_results = results_mode == "replace"
+    if replace_results:
+        print("Results   : replace with matches from this run")
+        results_existing = []
+    elif results_existing:
+        print("Results   : merge with previous matches")
+
     print("\nNote: artist searches page until the results run out, so the real request "
           "count can be higher than the query count.")
     if config.get("fallback_to_name_search", True):
-        print("Note: an artist search that matches nothing is retried once per song name.")
+        print(f"Note: an artist search that matches nothing is retried by title for titles "
+              f"with at least {MIN_SEARCH_TEXT_LENGTH} characters.")
     if not prompt_yes_no(
         f"At least {len(queries_preview)} queries will be attempted. Do you wish to continue?",
         default=True,
@@ -1265,7 +1305,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Cancelled.")
         return 0
 
-    results_existing = [] if args.fresh else load_json_file(results_path, list)
     results_index: "OrderedDict[tuple[str, str], dict[str, Any]]" = OrderedDict()
     for entry in results_existing:
         if isinstance(entry, dict) and entry.get("name"):
@@ -1274,6 +1313,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     history_index: "OrderedDict[tuple[str, str], dict[str, Any]]" = OrderedDict()
     for entry in history:
         history_index[song_key_from(entry.get("artist"), entry.get("name"))] = {
+            **entry,
             "artist": str(entry.get("artist") or ""),
             "name": str(entry.get("name") or ""),
             "found": bool(entry.get("found")),
@@ -1298,7 +1338,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     interrupted = False
 
     def persist() -> None:
-        write_json_file(results_path, list(results_index.values()))
+        if not replace_results or queries_done or found_songs:
+            write_json_file(results_path, list(results_index.values()))
         write_json_file(history_path, list(history_index.values()))
 
     try:
@@ -1326,11 +1367,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 and not outcome.failed
                 and len(query.songs) > 1
             ):
-                if args.verbose:
+                name_fallbacks = [
+                    (position, song) for position, song in enumerate(query.songs)
+                    if len(song.norm_name) >= MIN_SEARCH_TEXT_LENGTH
+                ]
+                if args.verbose and name_fallbacks:
                     print(f"      artist search {query.text!r} matched nothing; "
-                          f"retrying by song name")
-                for position, song in enumerate(query.songs):
+                          "retrying eligible titles")
+                for position, song in name_fallbacks:
                     if budget.exhausted:
+                        outcome.truncated = True
                         break
                     sub = collect_hits(
                         client,
@@ -1356,6 +1402,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 consecutive_failures = 0
 
+            fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
             for position, song in enumerate(query.songs):
                 links = outcome.hits.get(position, [])
                 if links:
@@ -1363,6 +1410,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     results_index[song.key] = {
                         "name": song.name,
                         "artist": song.artist,
+                        "fetched_at": fetched_at,
                         "match": "exact" if any(
                             link.get("match") == "exact" for link in links
                         ) else "loose",
@@ -1374,10 +1422,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "artist": song.artist,
                         "name": song.name,
                         "found": True,
+                        "fetched_at": fetched_at,
                     }
                     found_songs += 1
                     link_total += len(links)
-                elif outcome.failed:
+                elif outcome.failed or outcome.truncated:
                     # Never record a miss for a search that did not finish. Leaving the
                     # song out of the history means a later run picks it up again.
                     unsearched.append(song)
@@ -1386,13 +1435,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "artist": song.artist,
                         "name": song.name,
                         "found": False,
+                        "fetched_at": fetched_at,
                     }
                     missing.append(song)
-                    if not outcome.truncated:
-                        # Searched again and nothing matched, so any links an earlier
-                        # run stored for this song are stale (this is what clears out
-                        # false positives left over from a previous version).
-                        results_index.pop(song.key, None)
+                    # A completed miss invalidates links saved by an earlier run.
+                    results_index.pop(song.key, None)
 
             if outcome.failed:
                 reason = f": {outcome.error}" if outcome.error else ""
@@ -1460,8 +1507,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         preview = ", ".join(f"{song.artist} - {song.name}" for song in unsearched[:10])
         print(f"\nNot searched ({len(unsearched)}): {preview}"
               + (" ..." if len(unsearched) > 10 else ""))
-        print("The API kept failing for these, so they were NOT written to the history - "
-              "just run it again and they will be picked up.")
+        print("These searches did not finish, so their history was left as it was.")
     if missing:
         preview = ", ".join(f"{song.artist} - {song.name}" for song in missing[:15])
         print(f"\nNot found ({len(missing)}): {preview}"

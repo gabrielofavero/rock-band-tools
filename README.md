@@ -13,10 +13,8 @@ My playground for Rock Band–related tools.
 - [Move Bad YARG Songs](move_bad_songs_yarg/README.md) moves song folders flagged by YARG out of the song library.
 - [Rock Band Content Manager](rb_content_manager/README.md) browses and cleans up Rock Band content in RPCS3.
 - [Rock Band Song Renamer](rename_rb_files/README.md) renames DLC packages to their in-game artist and song names.
-- [Search RhythmVerse](search_rhythmverse/search/README.md) finds downloads for tracks in Spotify playlist exports.
+- [RhythmVerse Tools](search_rhythmverse/README.md) finds and browses chart links for Spotify playlist tracks and validates downloaded packages.
 - [Stage Tour Song Converter](stage_tour_song_converter/README.md) exports Stage Tour songs as Onyx projects or Rock Band 3 CONs.
-- [Validate RhythmVerse Downloads](search_rhythmverse/validate_downloads/README.md) audits downloaded song packages against your playlists and library.
-- [View RhythmVerse Results](search_rhythmverse/view_results/README.md) browses search results and download links in a browser.
 
 ## License
 

@@ -28,10 +28,12 @@ ERRORS = (comparator.PackageError, ValueError, OSError, EOFError, KeyError,
 FEATURING = r"(?:feat(?:uring)?|ft)(?:\.\s*|\s+)"
 BRACKETED_GUEST = re.compile(rf"[\[(]\s*{FEATURING}([^\])]+)[\])]", re.I)
 TRAILING_GUEST = re.compile(rf"(?<!\w){FEATURING}([^\[(]+)", re.I)
-EDITION_SUFFIX = re.compile(r"(?:\(([^()]+)\)|\[([^\[\]]+)\]|\s[-–—]\s(.+))\s*$")
+EDITION_SUFFIX = re.compile(
+    r"(?:\(([^()]+)\)|\[([^\[\]]+)\]|\s[-–—]\s((?:(?!\s[-–—]\s)[^()\[\]])+))\s*$"
+)
 EDITION_WORD = re.compile(
     r"\b(?:live|acoustic|demo|remix|edit|version|remaster(?:ed)?|cover|instrumental|"
-    r"re[- ]?record(?:ed|ing)|unplugged|karaoke|pedal|2x)\b", re.I,
+    r"re[- ]?record(?:ed|ing)|unplugged|karaoke|pedal|2x|rb[1-4])\b", re.I,
 )
 NUMBERED_SECTION = re.compile(
     r"\b(?:act|part|pt\.?|chapter|volume|vol\.?|disc|side|movement|episode|no\.?)"
@@ -59,8 +61,9 @@ class Track:
 class Match:
     track: Track
     title: str
+    base_title: str
     guests: frozenset[str]
-    edition: str
+    editions: tuple[str, ...]
     numbers: tuple[str, ...]
     basis: str
 
@@ -114,6 +117,18 @@ def filename_parts(path):
     return "", ""
 
 
+def split_editions(title):
+    editions = []
+    while suffix := EDITION_SUFFIX.search(title):
+        label = next(group for group in suffix.groups() if group is not None)
+        base = title[:suffix.start()].rstrip()
+        if not (EDITION_WORD.search(label) and comparator.canonical(base)) or NUMBERED_SECTION.search(label):
+            break
+        editions.append(comparator.canonical(label))
+        title = base
+    return comparator.canonical(title), tuple(editions)
+
+
 def duplicate_key(track, *, use_filename):
     artist, title = track.artist, track.title
     basis = "songs.dta"
@@ -131,11 +146,10 @@ def duplicate_key(track, *, use_filename):
     if not artist or not normalized:
         return None
 
-    suffix = EDITION_SUFFIX.search(title)
-    edition = next((group for group in suffix.groups() if group is not None), "") if suffix else ""
-    edition = comparator.canonical(edition) if EDITION_WORD.search(edition) else ""
+    base_title, editions = split_editions(title)
     numbers = tuple(re.findall(r"\d+", normalized) + NUMBERED_SECTION.findall(title.casefold()))
-    return artist, Match(track, normalized, frozenset(artist_guests | title_guests), edition, numbers, basis)
+    return artist, Match(track, normalized, base_title, frozenset(artist_guests | title_guests),
+                         editions, numbers, basis)
 
 
 def one_edit_apart(first, second):
@@ -159,7 +173,9 @@ def duplicate_reason(first, second):
         return ""
     if first.title == second.title:
         reason = "Same artist and title after normalizing punctuation, spacing, case and feature credits."
-    elif (first.edition == second.edition and min(len(first.title), len(second.title)) >= 10
+    elif first.base_title == second.base_title and (first.editions or second.editions):
+        reason = "Same artist and base title after excluding version suffixes. Review the editions."
+    elif (first.editions == second.editions and min(len(first.title), len(second.title)) >= 10
           and first.numbers == second.numbers
           and one_edit_apart(first.title, second.title)):
         reason = "Same artist and titles differ by one edit after normalization."
