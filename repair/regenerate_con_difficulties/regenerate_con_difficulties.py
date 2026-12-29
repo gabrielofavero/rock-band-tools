@@ -134,38 +134,52 @@ def clear_duplicates(midi, requested):
 
 
 def aligned_reduction(original, donor, instrument, difficulty, reference, generated, requested):
-    original_tiers, original_controls = reference
-    donor_tiers, donor_controls = generated
+    original_charts, original_articulation = reference
+    donor_charts, donor_articulation = generated
+    original_tiers, original_controls = original_charts[instrument], original_articulation[instrument]
+    donor_tiers, donor_controls = donor_charts[instrument], donor_articulation[instrument]
     def scale(tick):
         mapped, remainder = divmod(tick * original.ticks_per_beat, donor.ticks_per_beat)
         if remainder:
             raise ValueError("Onyx changed the MIDI resolution and the notes cannot align exactly.")
         return mapped
 
-    tier = DIFFICULTIES.index(difficulty)
-    # An untouched higher tier can anchor the transplant even when Onyx edits Expert.
-    offsets = set()
-    for reference_tier in range(tier + 1, len(DIFFICULTIES)):
-        if (instrument, DIFFICULTIES[reference_tier]) in requested:
-            continue
-        original_notes = original_tiers[reference_tier]
-        donor_notes = donor_tiers[reference_tier]
+    def matching_offset(original_notes, donor_notes):
         if not original_notes or len(original_notes) != len(donor_notes):
-            continue
+            return None
         try:
             offset = min(note[0] for note in original_notes) - scale(min(note[0] for note in donor_notes))
             aligned = {(scale(tick) + offset, *note) for tick, *note in donor_notes}
         except ValueError:
-            continue
+            return None
         if aligned == original_notes:
-            offsets.add(offset)
+            return offset
+        return None
+
+    tier = DIFFICULTIES.index(difficulty)
+    higher_tiers = [i for i in range(tier + 1, len(DIFFICULTIES))
+                    if (instrument, DIFFICULTIES[i]) not in requested]
+    offsets = {offset for i in higher_tiers
+               if (offset := matching_offset(original_tiers[i], donor_tiers[i])) is not None}
+    use_shared_grid = not offsets
+    if use_shared_grid:
+        # Onyx may adjust the target instrument while leaving other Expert charts aligned.
+        offsets = {
+            offset for part, tiers in original_charts.items()
+            if part != instrument and part in donor_charts and len({note[0] for note in tiers[-1]}) > 1
+            if (offset := matching_offset(tiers[-1], donor_charts[part][-1])) is not None
+        }
     if not offsets:
-        raise ValueError("No untouched higher tier has matching note placements in the Onyx MIDI.")
+        raise ValueError("No unchanged note placements could anchor the Onyx MIDI.")
     if len(offsets) != 1:
         raise ValueError("Untouched higher tiers disagree on the Onyx MIDI offset.")
     offset = offsets.pop()
 
     reduced = {(scale(tick) + offset, *note) for tick, *note in donor_tiers[tier]}
+    if use_shared_grid and not any(
+        {note[0] for note in reduced} <= {note[0] for note in original_tiers[i]} for i in higher_tiers
+    ):
+        raise ValueError("Onyx placed reduced notes outside the original instrument's higher-tier timing grid.")
     controls = Counter({(scale(tick) + offset, *event): count
                         for (tick, *event), count in donor_controls[tier].items()})
     higher = zip(original_tiers[tier + 1:], original_controls[tier + 1:])
@@ -192,8 +206,7 @@ def transplant(original, donor, requested):
             if instrument not in donor_charts:
                 raise ValueError("Onyx did not produce this instrument's chart.")
             aligned_reduction(original, donor, instrument, difficulty,
-                              (original_charts[instrument], original_controls[instrument]),
-                              (donor_charts[instrument], donor_controls[instrument]), requested)
+                              (original_charts, original_controls), (donor_charts, donor_controls), requested)
         except ValueError as exc:
             unresolved.append((instrument, difficulty, str(exc)))
         else:

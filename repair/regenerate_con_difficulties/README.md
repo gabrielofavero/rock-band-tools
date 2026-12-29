@@ -25,3 +25,5 @@ python repair/regenerate_con_difficulties/regenerate_con_difficulties.py --dir '
 The script clears the flagged tiers in a temporary Onyx project and asks Onyx for the processed RB3 MIDI. It aligns the generated chart using matching note placements on untouched higher tiers, then copies each distinct reduction into the original MIDI and verifies the repacked CON before saving it. It reports tiers that Onyx leaves unchanged and saves any successful reductions from the same package. Output packages keep their relative filenames. Existing output files are skipped. If an Onyx command fails, the script prints its diagnostic output.
 
 The supported instruments are guitar, bass, drums, keys, and Pro Keys. The script reports unsupported track types and stale findings. If you want to narrow the run, use `--instrument` or repeat `--file` with library-relative filenames. `--jobs N` runs up to N packages at a time.
+
+If Onyx changes note placements on the instrument being reduced, an unchanged Expert chart on another instrument can establish the offset. Every generated note must then start on an existing higher-tier note in the original instrument.
