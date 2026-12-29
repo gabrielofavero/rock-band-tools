@@ -19,6 +19,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from verify.compare_dlc_libraries import _rank_duplicate_cons as comparator
+from shared.onyx import set_rb3_target
 from shared.rock_band_difficulty import DIFFICULTIES, chart_findings, chart_signatures
 
 
@@ -187,26 +188,6 @@ def transplant(original, donor, requested):
     return (serialize(original) if repaired else None), repaired, unresolved
 
 
-def set_reduction_target(config, yaml):
-    text = config.read_text(encoding="utf-8-sig")
-    document = yaml.compose(text)
-    if not isinstance(document, yaml.MappingNode) or document.flow_style:
-        raise ValueError("Onyx did not create the expected song project.")
-    entries = {key.value: (key, value) for key, value in document.value}
-    plans = entries.get("plans")
-    if plans is None or not isinstance(plans[1], yaml.MappingNode) or not plans[1].value:
-        raise ValueError("Onyx did not create a song project with an audio plan.")
-    target = "targets:\n  rb3:\n    game: rb3\n"
-    # Preserve Onyx's YAML scalars. PyYAML 1.1 can interpret a title like 12:51 as a number.
-    if "targets" in entries:
-        key, value = entries["targets"]
-        text = text[:key.start_mark.index] + target + text[value.end_mark.index:]
-    else:
-        end = document.end_mark.index
-        text = text[:end].rstrip() + "\n" + target + text[end:]
-    config.write_text(text, encoding="utf-8")
-
-
 def generate_reduction(onyx, source, work, index, song, raw, prepared, requested, mido, yaml):
     work.mkdir()
     project = work / "project"
@@ -214,7 +195,7 @@ def generate_reduction(onyx, source, work, index, song, raw, prepared, requested
     if f"[{song.base}]" not in imported.decode("utf-8", errors="replace").casefold().replace("\\", "/"):
         raise ValueError(f"Onyx did not confirm importing the expected song path {song.base}.")
     config = project / "song.yml"
-    set_reduction_target(config, yaml)
+    set_rb3_target(config, yaml)
     (project / "notes.mid").write_bytes(serialize(prepared))
     # Onyx applies reductions before Magma, audio processing, and CON packaging.
     donor = "gen/target/rb3/magma/notes.mid"

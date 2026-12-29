@@ -13,6 +13,7 @@
 
 ## Convert and export
 
+- [Convert a Clone Hero ZIP to an RB3 CON](convert/clone_hero_zip_to_rb3_con/README.md) with Onyx.
 - [Mix CON audio stems to MP3](convert/con_stems_to_mp3/README.md) with selectable instruments and practice presets.
 - [Convert Stage Tour songs to Rock Band](convert/stage_tour_to_rock_band/README.md) as Onyx projects or Xbox 360 Rock Band 3 CONs.
 
