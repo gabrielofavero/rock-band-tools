@@ -20,7 +20,7 @@ from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from verify.compare_dlc_libraries import _rank_duplicate_cons as comparator
-from shared.rock_band_difficulty import chart_difficulties, chart_findings
+from shared.rock_band_difficulty import MIDI_PARTS, VOCAL_PITCHES, chart_findings, chart_signatures, parse_midi
 
 
 SCALAR = comparator.MIXER["scalar"]
@@ -219,7 +219,7 @@ def duplicate_findings(groups):
                 yield finding("possible_duplicate", first.track, match_basis=basis, details=reason, **related)
 
 
-def inspect_package(path, scratch, onyx, mido):
+def inspect_package(path, scratch, onyx, mido, *, strict_tool_errors=False):
     try:
         with path.open("rb") as package:
             magic = package.read(4)
@@ -232,15 +232,15 @@ def inspect_package(path, scratch, onyx, mido):
 
         if onyx is None:
             files = comparator.PackageFiles(path, None, scratch)
-            return inspect_songs(files, mido), "", ""
+            return inspect_songs(files, mido, strict_tool_errors=strict_tool_errors), "", ""
         with TemporaryDirectory(dir=scratch) as retry:
             files = comparator.PackageFiles(path, onyx, Path(retry))
-            return inspect_songs(files, mido), "", ""
+            return inspect_songs(files, mido, strict_tool_errors=strict_tool_errors), "", ""
     except ERRORS as exc:
         return [], "unreadable_package", comparator.error_text(exc)
 
 
-def inspect_songs(files, mido):
+def inspect_songs(files, mido, *, strict_tool_errors=False):
     songs = files.checked(lambda: comparator.read_songs(files, allow_incomplete=True))
     inspected = []
     for song in songs:
@@ -249,12 +249,32 @@ def inspect_songs(files, mido):
             try:
                 if not song.base:
                     raise ValueError("No internal song path in songs.dta.")
-                charts = files.checked(lambda: chart_difficulties(files.read(song.base + ".mid"), mido))
-                findings = list(chart_findings(*charts))
+                midi = files.checked(lambda: parse_midi(files.read(song.base + ".mid"), mido))
+                findings = list(song_chart_findings(midi))
             except ERRORS as exc:
+                if strict_tool_errors and isinstance(exc, (PermissionError, subprocess.SubprocessError)):
+                    raise
                 findings = [{"issue": "unreadable_chart", "details": comparator.error_text(exc)}]
         inspected.append((song, findings))
     return inspected
+
+
+def song_chart_findings(midi):
+    charts, articulation = chart_signatures(midi)
+    instruments = {instrument.split(" (", 1)[0] for instrument, tiers in charts.items() if any(tiers)}
+    for track in midi.tracks:
+        part = MIDI_PARTS.get(track.name.upper())
+        if part is not None and part[2] is VOCAL_PITCHES and any(
+            msg.type == "note_on" and msg.velocity and msg.note in VOCAL_PITCHES for msg in track
+        ):
+            instruments.add("Vocals")
+            break
+    if not instruments:
+        yield {"issue": "no_playable_chart", "details": "No instrument has playable notes."}
+    elif len(instruments) == 1:
+        yield {"issue": "single_instrument_chart", "instrument": next(iter(instruments)),
+               "details": "Only one instrument has playable notes."}
+    yield from chart_findings(charts, articulation)
 
 
 def audit(folder, progress=None, *, metadata_only=False):
@@ -421,7 +441,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, help="DLC folder to audit without a folder picker")
     parser.add_argument("--output", type=Path, help="CSV destination (default: audit_dlcs.csv in the DLC folder)")
-    parser.add_argument("--metadata-only", action="store_true", help="skip MIDI difficulty checks")
+    parser.add_argument("--metadata-only", action="store_true", help="skip MIDI chart checks")
     args = parser.parse_args()
     if args.dir is None:
         if args.output is not None:

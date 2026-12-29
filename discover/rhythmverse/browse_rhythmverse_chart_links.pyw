@@ -11,6 +11,7 @@ Double-click to run. Optional CLI usage:
 """
 
 import argparse
+from functools import partial
 import http.server
 import os
 import socket
@@ -26,8 +27,20 @@ RESULTS = "results.json"
 class Handler(http.server.SimpleHTTPRequestHandler):
     """Static server rooted at the shared RhythmVerse folder, no caching, quiet logs."""
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, results_path, **kwargs):
+        self.results_path = results_path
         super().__init__(*args, directory=HERE, **kwargs)
+
+    def translate_path(self, path):
+        if path.partition("?")[0] == f"/{RESULTS}":
+            return str(self.results_path)
+        return super().translate_path(path)
+
+    def send_head(self):
+        if self.path.partition("?")[0] == f"/{RESULTS}" and not self.results_path.is_file():
+            self.send_error(404, "Results file not found")
+            return None
+        return super().send_head()
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -50,8 +63,8 @@ def free_port(preferred):
     raise SystemExit("No free port found in range %d-%d." % (preferred, preferred + 19))
 
 
-def serve(port):
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def serve(port, results_path):
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, results_path=results_path))
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     return httpd
@@ -63,10 +76,14 @@ def main(argv=None):
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     args = parser.parse_args(argv)
 
+    from find_rhythmverse_charts import load_config, resolve_output_path
+
+    config, _ = load_config(None, explicit=False, quiet=True)
+    results_path = resolve_output_path(config, "results_file", RESULTS)
     port = free_port(args.port)
     url = "http://127.0.0.1:%d/%s" % (port, PAGE)
-    has_results = os.path.isfile(os.path.join(HERE, RESULTS))
-    httpd = serve(port)
+    has_results = results_path.is_file()
+    httpd = serve(port, results_path)
     if not args.no_browser:
         webbrowser.open(url)
 
@@ -91,10 +108,8 @@ def main(argv=None):
     tk.Label(root, text="Serving: %s" % HERE, wraplength=420, fg="#666").pack(pady=(4, 0))
     tk.Label(
         root,
-        text=("%s found — the page loads it automatically."
-              % RESULTS) if has_results else
-             ("No %s here yet — the page will let you pick a file instead."
-              % RESULTS),
+        text=f"Results: {results_path}" if has_results else
+             f"Waiting for {results_path.name}. You can also pick a file in the viewer.",
         wraplength=420, fg="#2a7d3f" if has_results else "#a45b00",
     ).pack(pady=(6, 0))
 

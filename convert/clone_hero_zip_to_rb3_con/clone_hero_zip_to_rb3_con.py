@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from shared.onyx import set_rb3_target
+from shared.tool_paths import executable_default
 
 
 def extract_song(archive, folder):
@@ -98,9 +99,7 @@ def main():
         import yaml
     except ImportError:
         parser.exit(1, "Install PyYAML with python -m pip install PyYAML.\n")
-    configured = args.onyx or os.environ.get("ONYX")
-    default_install = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "OnyxToolkit" / "onyx.exe"
-    onyx = shutil.which(configured) if configured else shutil.which("onyx") or shutil.which(str(default_install))
+    onyx = shutil.which(args.onyx or executable_default("ONYX"))
     if not onyx:
         parser.exit(1, "Onyx CLI not found. Install it or provide --onyx PATH.\n")
     archive = args.archive.absolute()

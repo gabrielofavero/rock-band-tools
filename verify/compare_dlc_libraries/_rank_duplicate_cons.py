@@ -26,6 +26,7 @@ if sys.path[0] != str(ROOT):
 
 from shared import stfs
 from shared.rock_band_difficulty import MIDI_PARTS, chart_findings, chart_signatures, parse_midi
+from shared.tool_paths import executable_default
 
 MIXER = runpy.run_path(str(ROOT / "convert" / "con_stems_to_mp3" / "mix_con_stems_to_mp3.pyw"))
 PackageError = MIXER["MixError"]
@@ -413,7 +414,7 @@ def make_inspector(explicit_onyx=None):
         import numpy as np
     except ImportError as exc:
         raise PackageError(f"{exc}. Install dependencies with python -m pip install mido numpy.") from exc
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    ffmpeg, ffprobe = (shutil.which(executable_default(tool)) for tool in ("FFMPEG", "FFPROBE"))
     if not ffmpeg or not ffprobe:
         raise PackageError("Install FFmpeg and place ffmpeg and ffprobe on PATH.")
     try:

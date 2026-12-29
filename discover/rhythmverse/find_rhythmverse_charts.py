@@ -56,8 +56,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Instruments a chart must actually HAVE before its links are recorded. The
     # ``instruments`` filter above only narrows the search - RhythmVerse happily
     # returns guitar-less dance/keys charts for a guitar search - so this is the
-    # real "full band only" switch. Empty = accept every chart.
-    "require_instruments": [],
+    # real "full band only" switch. An empty list allows partial charts.
+    "require_instruments": ["guitar", "bass", "drums", "vocals"],
     "sort_by": "update_date",
     "sort_order": "DESC",
     "request_delay_seconds": 0.8,
@@ -409,7 +409,7 @@ def resolve_path(value: str | None, base: Path) -> Path | None:
     return path
 
 
-def load_config(config_arg: str | None, explicit: bool) -> tuple[dict[str, Any], Path | None]:
+def load_config(config_arg: str | None, explicit: bool, *, quiet=False) -> tuple[dict[str, Any], Path | None]:
     config_path = resolve_path(config_arg, Path.cwd()) if config_arg else SCRIPT_DIR / "config.json"
     config = dict(DEFAULT_CONFIG)
     base_dir = SCRIPT_DIR
@@ -424,7 +424,7 @@ def load_config(config_arg: str | None, explicit: bool) -> tuple[dict[str, Any],
         base_dir = config_path.parent
     elif explicit:
         raise SystemExit(f"Config file not found: {config_path}")
-    else:
+    elif not quiet:
         print(f"No config.json found, using built-in defaults ({config_path}).")
     config["__base_dir"] = base_dir
     config["__config_path"] = config_path

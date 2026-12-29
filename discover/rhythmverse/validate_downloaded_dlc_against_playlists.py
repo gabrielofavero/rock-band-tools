@@ -31,7 +31,6 @@ import argparse
 import csv
 import importlib.machinery
 import importlib.util
-import json
 import re
 import shutil
 import sys
@@ -433,6 +432,14 @@ def iter_packages(target: Path, skip: set[str]) -> list[Path]:
     )
 
 
+def input_folders(playlists=None, owned=None, *, rv=None):
+    rv = rv or load_rv()
+    config, _ = rv.load_config(None, explicit=False, quiet=True)
+    playlists_dir = rv.resolve_path(playlists or config.get("playlists_dir") or "playlists", SCRIPT_DIR)
+    owned_dir = Path(owned).expanduser() if owned else rv.resolve_path(config.get("downloads_dir"), SCRIPT_DIR)
+    return playlists_dir, owned_dir
+
+
 def run(args: argparse.Namespace) -> int:
     rv = load_rv()
     rbrename = load_rbrename()
@@ -441,15 +448,7 @@ def run(args: argparse.Namespace) -> int:
     if not target.is_dir():
         raise SystemExit(f"Target folder not found: {target}")
 
-    config_path = SCRIPT_DIR / "config.json"
-    config = rv.DEFAULT_CONFIG | {"__base_dir": SCRIPT_DIR}
-    if config_path.is_file():
-        config.update(json.loads(config_path.read_text(encoding="utf-8-sig")))
-
-    playlists_dir = Path(args.playlists_dir or config.get("playlists_dir") or "playlists")
-    if not playlists_dir.is_absolute():
-        playlists_dir = (SCRIPT_DIR / playlists_dir).resolve()
-    owned_dir = Path(args.owned or config.get("downloads_dir") or "").expanduser()
+    playlists_dir, owned_dir = input_folders(args.playlists_dir, args.owned, rv=rv)
     required = [part.strip() for part in args.instruments.split(",") if part.strip()]
     for instrument in required:
         if instrument not in INSTRUMENT_ALIASES:
@@ -465,7 +464,7 @@ def run(args: argparse.Namespace) -> int:
         )
 
     rows = load_playlist_rows(rv, playlists_dir)
-    owned, warnings = load_owned(rv, owned_dir)
+    owned, warnings = load_owned(rv, owned_dir or Path(""))
     for warning in warnings:
         print(f"! {warning}")
     playlist_songs = build_songs(rv, rows)

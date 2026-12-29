@@ -14,7 +14,7 @@
   "records_per_page": 100,
   "max_pages_per_query": 40,
   "instruments": ["guitar", "vocals"],
-  "require_instruments": [],
+  "require_instruments": ["guitar", "bass", "drums", "vocals"],
   "sort_by": "update_date",
   "sort_order": "DESC",
   "request_delay_seconds": 0.8,

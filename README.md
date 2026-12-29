@@ -1,5 +1,9 @@
 # Rock Band Tools
 
+On Windows, double-click the `.pyw` launcher in each tool folder to open its window or file picker. In Command Prompt, use `python path\to\tool.pyw --help` for tools that take command-line options. Existing `.py` commands still work.
+
+Copy [`.env.example`](.env.example) to a Git-ignored `.env` in the repository root to share executable paths across the tools. The video launcher can still use its own `.env` for overrides. Paths entered in a form or passed on the command line take precedence.
+
 ## Verify and compare
 
 - [Audit CON metadata and charts](verify/audit_con_library/README.md) for missing fields, artist spelling variants, possible duplicate songs, and missing or copied difficulties.
@@ -19,6 +23,8 @@
 
 ## Manage libraries
 
+- [Format a CON library](library/format_con_library/README.md) to rename packages, resolve duplicates, quarantine chart problems, repair duplicate difficulties, and add Explorer metadata.
+
 - [Rename DLC by artist and song title](library/rename_dlc_by_artist_and_title/README.md) and back up duplicate copies.
 - [Add CON metadata for Windows Explorer](library/add_con_explorer_metadata/README.md) to show song, chart, and audio details.
 - [Group CONs by metadata with symlinks](library/group_cons_with_symlinks/README.md) to browse the same files in different categories.
@@ -28,6 +34,7 @@
 ## Discover and check downloads
 
 - [Find RhythmVerse charts for Spotify playlists](discover/rhythmverse/README.md), browse saved links, and validate downloaded packages against the playlists and your existing library.
+- [Find videos for RB3 CONs](discover/con_video_downloaded/README.md) and pair local MP4s with your library.
 
 ## License
 

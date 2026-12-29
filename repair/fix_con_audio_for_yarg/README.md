@@ -1,5 +1,7 @@
 # Fix CON audio for YARG
 
+Double-click `fix_con_audio_for_yarg.pyw` and select your DLC folder. Select a YARG error report to limit the run to flagged packages. Clear **Scan without repairing** to apply repairs.
+
 YARG can only decode MOGG versions `0x0A` (unencrypted) and `0xF0` (its own).
 Many older customs use `0x0B` (Rock Band 1/2-era) or `0x0C`/`0x0D` (Rock Band
 3-era), which YARG reports as:

@@ -1,5 +1,7 @@
 # Convert a Clone Hero ZIP to an RB3 CON
 
+Double-click `clone_hero_zip_to_rb3_con.pyw` and select the chart ZIP. The converted CON is saved beside the ZIP.
+
 Install Python 3.10 or later, PyYAML (`python -m pip install PyYAML`), and Onyx Music Game Toolkit. The script finds Onyx on PATH or in the standard Windows installation. Set `ONYX` or pass `--onyx PATH` for a custom installation.
 
 ```powershell

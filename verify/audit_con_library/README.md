@@ -16,6 +16,8 @@ python verify/audit_con_library/audit_con_metadata_and_charts.pyw --dir 'D:\Game
 | `duplicate_difficulty` | One row per lower difficulty that matches a higher tier's playable note placements, sustains where applicable, and recognized difficulty-specific markers. `matching_difficulty` shows the highest match. Simple charts can legitimately match. |
 | `same_note_placements` | A lower tier shares note starts and lanes with a higher tier, with differences in releases or difficulty-specific markers. This finding is informational. |
 | `missing_difficulty` | One row per difficulty with no playable notes on an instrument that has notes at another difficulty. |
+| `single_instrument_chart` | One row per song with playable MIDI notes on exactly one instrument. Vocals and harmonies count together, as do standard and 2x drums or 17-fret and 22-fret versions of a Pro instrument. |
+| `no_playable_chart` | The MIDI could be read, but no recognized instrument has playable notes. |
 | `unreadable_chart` | Songs whose MIDI chart could not be read. |
 | `unreadable_package`, `unsupported_package`, `scan_error` | Packages and paths the audit could not read, including PS3 PKGs. |
 

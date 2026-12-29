@@ -17,6 +17,7 @@ otherwise a small GUI opens to pick the directories.
 
 import argparse
 import os
+from pathlib import Path
 import sys
 
 # tkinter is bundled with the standard Windows CPython build
@@ -185,10 +186,33 @@ class App:
         self.compare_btn.pack(side='right', padx=(0, 4))
         self.clear_btn = ttk.Button(bottom, text='Clear log', command=self.clear_log)
         self.clear_btn.pack(side='right')
+        ttk.Button(bottom, text='Rank duplicate CONs…', command=self.open_ranking).pack(side='right', padx=4)
         self.status_var = tk.StringVar(value='Pick the two directories, then hit Compare.')
         ttk.Label(bottom, textvariable=self.status_var).pack(side='left')
 
     # -- actions --------------------------------------------------------------
+    def open_ranking(self):
+        script = Path(__file__).resolve()
+        repo = str(script.parents[2])
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        from shared.launcher import Field, Launcher, console_python
+        from shared.tool_paths import executable_default
+
+        app = Launcher(
+            "Rank duplicate CONs",
+            [console_python(sys.executable), "-u", "-X", "utf8", str(script), "rank-duplicates"],
+            parent=self.root,
+        )
+        app.root.transient(self.root)
+        app.root.grab_set()
+        app.add_form("Rank duplicates", [
+            Field("Incoming DLC folder", kind="folder", required=True),
+            Field("Current DLC library", kind="folder", required=True),
+            Field("New CSV report (optional)", "--csv", "save", filetypes=(("CSV reports", "*.csv"),)),
+            Field("Onyx executable (optional)", "--onyx", "file", executable_default("ONYX")),
+        ], action="Compare")
+
     def browse_pkg(self):
         chosen = pick_directory('Select the PKG directory',
                                 self.pkg_var.get() or os.getcwd())

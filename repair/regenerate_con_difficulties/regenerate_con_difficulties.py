@@ -133,25 +133,38 @@ def clear_duplicates(midi, requested):
     return eligible, unresolved
 
 
-def aligned_reduction(original, donor, instrument, difficulty, reference, generated):
+def aligned_reduction(original, donor, instrument, difficulty, reference, generated, requested):
     original_tiers, original_controls = reference
     donor_tiers, donor_controls = generated
-    original_expert, donor_expert = original_tiers[-1], donor_tiers[-1]
-    if not original_expert or not donor_expert:
-        raise ValueError("No Expert chart to align the generated notes.")
-
     def scale(tick):
         mapped, remainder = divmod(tick * original.ticks_per_beat, donor.ticks_per_beat)
         if remainder:
             raise ValueError("Onyx changed the MIDI resolution and the notes cannot align exactly.")
         return mapped
 
-    offset = min(note[0] for note in original_expert) - scale(min(note[0] for note in donor_expert))
-    aligned = {(scale(tick) + offset, *note) for tick, *note in donor_expert}
-    if aligned != original_expert:
-        raise ValueError("Onyx changed the Expert note placements.")
-
     tier = DIFFICULTIES.index(difficulty)
+    # An untouched higher tier can anchor the transplant even when Onyx edits Expert.
+    offsets = set()
+    for reference_tier in range(tier + 1, len(DIFFICULTIES)):
+        if (instrument, DIFFICULTIES[reference_tier]) in requested:
+            continue
+        original_notes = original_tiers[reference_tier]
+        donor_notes = donor_tiers[reference_tier]
+        if not original_notes or len(original_notes) != len(donor_notes):
+            continue
+        try:
+            offset = min(note[0] for note in original_notes) - scale(min(note[0] for note in donor_notes))
+            aligned = {(scale(tick) + offset, *note) for tick, *note in donor_notes}
+        except ValueError:
+            continue
+        if aligned == original_notes:
+            offsets.add(offset)
+    if not offsets:
+        raise ValueError("No untouched higher tier has matching note placements in the Onyx MIDI.")
+    if len(offsets) != 1:
+        raise ValueError("Untouched higher tiers disagree on the Onyx MIDI offset.")
+    offset = offsets.pop()
+
     reduced = {(scale(tick) + offset, *note) for tick, *note in donor_tiers[tier]}
     controls = Counter({(scale(tick) + offset, *event): count
                         for (tick, *event), count in donor_controls[tier].items()})
@@ -180,7 +193,7 @@ def transplant(original, donor, requested):
                 raise ValueError("Onyx did not produce this instrument's chart.")
             aligned_reduction(original, donor, instrument, difficulty,
                               (original_charts[instrument], original_controls[instrument]),
-                              (donor_charts[instrument], donor_controls[instrument]))
+                              (donor_charts[instrument], donor_controls[instrument]), requested)
         except ValueError as exc:
             unresolved.append((instrument, difficulty, str(exc)))
         else:

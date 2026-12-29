@@ -1,6 +1,6 @@
 # Compare DLC libraries
 
-Use `compare_dlc_libraries.pyw` for either comparison. Double-click it to compare PS3 PKG and Xbox 360 CON filenames. Run `rank-duplicates` from the terminal to decide which Xbox 360 CON copy to keep. [Duplicate ranking instructions](DUPLICATE_RANKING.md)
+Double-click `compare_dlc_libraries.pyw` to compare PS3 PKG and Xbox 360 CON filenames. Click **Rank duplicate CONs** to compare chart and audio quality across two Xbox 360 DLC folders. The terminal command is `rank-duplicates`. [Duplicate ranking instructions](DUPLICATE_RANKING.md)
 
 ## Compare PKG and CON filenames
 

@@ -4,6 +4,8 @@ Moves song folders listed in a YARG song checker report into a sibling `badsongs
 
 ## Usage
 
+Double-click `quarantine_yarg_error_folders.pyw`, select the YARG report, and run a preview. Clear **Preview moves only** when you are ready to move the listed folders.
+
 Run from this folder with Python 3 on Windows. Use `--dry-run` to preview the moves.
 
 ```powershell

@@ -2,6 +2,8 @@
 
 Lists songs from a local Stage Tour installation and exports them as Onyx projects or Xbox 360 Rock Band 3 CONs.
 
+After setup, double-click `stage_tour_to_rock_band.pyw`. Choose a song to export, or switch tabs to convert an existing chart, build a CON, or repair vocals. The launcher uses the local `.venv` when present and looks for `.env` in this folder.
+
 **Tested only on the Windows Store (Xbox PC) build of Stage Tour, version 1.1.0.0 (x64).**
 
 ## Setup

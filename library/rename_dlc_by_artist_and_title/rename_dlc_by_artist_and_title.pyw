@@ -473,7 +473,7 @@ def _apply_collision(moves):
         raise
 
 
-def resolve_collisions(directory, dry_run=False, files=None):
+def resolve_collisions(directory, dry_run=False, files=None, *, onyx_path=None):
     """Keep the best same-format package and back up the other copies."""
     directory = Path(directory).resolve()
     backup_dir = directory / "bkp"
@@ -516,7 +516,7 @@ def resolve_collisions(directory, dry_run=False, files=None):
                 if comparator is None:
                     from verify.compare_dlc_libraries import _rank_duplicate_cons as comparator
                     try:
-                        onyx, inspect = comparator.make_inspector()
+                        onyx, inspect = comparator.make_inspector(onyx_path)
                     except comparator.PackageError as exc:
                         setup_error = str(exc)
                 if setup_error:
@@ -660,7 +660,7 @@ def _show_error(detail):
 # ---------------------------------------------------------------------------
 # Main processing (all output goes through the log redirect)
 # ---------------------------------------------------------------------------
-def _process(target_dir, dry_run, no_collisions):
+def rename_files(target_dir, dry_run, no_collisions, *, selected=None, onyx_path=None):
     print(f"Scanning: {target_dir}")
     if dry_run:
         print("DRY RUN - no files will be renamed\n")
@@ -672,8 +672,9 @@ def _process(target_dir, dry_run, no_collisions):
     already = 0
     failures = []
 
-    filenames = sorted(os.listdir(target_dir))
-    occupied = {os.path.normcase(name) for name in filenames}
+    existing = os.listdir(target_dir)
+    filenames = sorted(existing if selected is None else selected)
+    occupied = {os.path.normcase(name) for name in existing}
     directory = Path(target_dir).resolve()
     files = {name: directory / name for name in filenames if (directory / name).is_file()}
 
@@ -748,10 +749,15 @@ def _process(target_dir, dry_run, no_collisions):
         print("\n" + "=" * 44)
         print("Collision resolution")
         print("=" * 44)
-        resolve_collisions(target_dir, dry_run, files)
+        resolve_collisions(target_dir, dry_run, files, onyx_path=onyx_path)
     else:
         print("\nCollision resolution skipped (--no-collisions).")
 
+    return files, failures
+
+
+def _process(target_dir, dry_run, no_collisions):
+    rename_files(target_dir, dry_run, no_collisions)
     return 0
 
 

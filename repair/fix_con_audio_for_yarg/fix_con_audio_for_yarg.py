@@ -48,6 +48,9 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from shared.tool_paths import executable_default
+
 SUPPORTED_MOGG_VERSIONS = {0x0A, 0xF0}
 
 DEFAULT_ONYX_INSTALL = Path(r"C:\Program Files\OnyxToolkit\onyx.exe")
@@ -69,8 +72,9 @@ class Config:
 
 def resolve_onyx(explicit: str | None) -> Path:
     candidates = [Path(explicit)] if explicit else []
-    if os.environ.get("ONYX"):
-        candidates.append(Path(os.environ["ONYX"]))
+    configured = executable_default("ONYX")
+    if configured:
+        candidates.append(Path(configured))
     if shutil.which("onyx"):
         candidates.append(Path(shutil.which("onyx")))
     candidates.append(DEFAULT_ONYX_INSTALL)

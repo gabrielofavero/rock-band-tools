@@ -7,6 +7,8 @@ repository root with Python 3.
 
 ## Find charts
 
+Double-click `find_rhythmverse_charts.pyw` to preview a search with the defaults from `config.json`. Use **Load config…** to select another JSON file and refresh the form. Clear **Preview search plan only** to search RhythmVerse.
+
 ```powershell
 # Preview the search without making requests
 python .\discover\rhythmverse\find_rhythmverse_charts.py --dry-run
@@ -23,7 +25,8 @@ formats and records the format for each link when available. Use the viewer's
 format filter to narrow the list.
 
 `--require-instruments` saves links only when the chart reports every listed
-part. Leave it out to allow partial charts.
+part. The default requires guitar, bass, drums, and vocals. Clear the launcher
+field or pass `--require-instruments none` to allow partial charts.
 
 Library matching uses `Artist - Song` file or folder names without opening
 packages. For persistent settings, copy [config.example.json](config.example.json)
@@ -51,15 +54,19 @@ Run any script with `--help` for its full CLI reference.
 
 ## Browse links
 
+Double-click `browse_rhythmverse_chart_links.pyw` to open the link viewer.
+
 ```powershell
 python .\discover\rhythmverse\browse_rhythmverse_chart_links.pyw
 ```
 
-The viewer opens in your browser and loads the default `results.json`. You can
+The viewer opens in your browser and loads the results file selected by `output_dir` and `results_file` in the folder's `config.json`. You can
 also pick a different results file. Filter by format or host, check chart parts,
 and open or copy download links.
 
 ## Validate downloaded packages
+
+Double-click `validate_downloaded_dlc_against_playlists.pyw` and select the downloaded packages folder. The playlist and owned DLC fields use `config.json`. Click **Validate** to generate the report.
 
 ```powershell
 python .\discover\rhythmverse\validate_downloaded_dlc_against_playlists.py --dir "D:\Downloads\New RB DLC"

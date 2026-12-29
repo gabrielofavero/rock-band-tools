@@ -4,6 +4,8 @@ Checks CON packages repaired by the [Fix CON audio for YARG](../../repair/fix_co
 
 ## Usage
 
+Double-click `verify_con_audio_repairs.pyw`. Select the work and backup folder used by the repair, then click **Verify**.
+
 Run from this folder with Python 3 and the Onyx CLI.
 
 ```powershell

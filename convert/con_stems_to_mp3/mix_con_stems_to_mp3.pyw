@@ -18,6 +18,9 @@ import sys
 import tempfile
 from threading import Thread
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from shared.tool_paths import executable_default
+
 
 @dataclass(frozen=True)
 class Preset:
@@ -168,13 +171,9 @@ def run_tool(action, command):
 
 
 def find_onyx(explicit):
-    configured = explicit or os.environ.get("ONYX")
-    default_install = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "OnyxToolkit" / "onyx.exe"
-    candidates = [configured] if configured else ["onyx", str(default_install)]
-    for candidate in candidates:
-        executable = shutil.which(candidate)
-        if executable:
-            return executable
+    executable = shutil.which(explicit or executable_default("ONYX"))
+    if executable:
+        return executable
     raise MixError("Onyx CLI not found. Install it or provide --onyx PATH.")
 
 
@@ -462,7 +461,7 @@ def mix_package(args, np, *, output_dir=Path("."), include_preset=True, replace_
         if stream.read(4) not in (b"CON ", b"LIVE", b"PIRS"):
             raise MixError("The input is not an Xbox 360 CON/STFS package.")
     onyx = find_onyx(args.onyx)
-    ffmpeg, ffprobe = (shutil.which(tool) for tool in ("ffmpeg", "ffprobe"))
+    ffmpeg, ffprobe = (shutil.which(executable_default(tool)) for tool in ("FFMPEG", "FFPROBE"))
     if not ffmpeg or not ffprobe:
         raise MixError("FFmpeg and FFprobe must both be on PATH.")
     if args.cover is not None and not args.cover.is_file():

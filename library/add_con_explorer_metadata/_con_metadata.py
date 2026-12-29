@@ -21,6 +21,7 @@ from xml.etree import ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from verify.compare_dlc_libraries import _rank_duplicate_cons as comparator
+from shared.tool_paths import executable_default
 
 
 FORMAT_ID = "{521D977D-6168-4A40-B70D-435986300763}"
@@ -215,8 +216,8 @@ class Analyzer:
         self.catalog = {} if catalog is None else catalog
         self.inspect_charts = inspect_charts
         self.inspect_audio = inspect_audio
-        self.ffmpeg = shutil.which("ffmpeg")
-        self.ffprobe = shutil.which("ffprobe")
+        self.ffmpeg = shutil.which(executable_default("FFMPEG"))
+        self.ffprobe = shutil.which(executable_default("FFPROBE"))
         try:
             self.onyx = comparator.MIXER["find_onyx"](None)
         except comparator.PackageError:

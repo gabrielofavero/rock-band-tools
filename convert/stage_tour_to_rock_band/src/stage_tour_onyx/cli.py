@@ -87,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(sys.stdout, TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="stage-tour", description="List and export Stage Tour song assets.")
+    configured_onyx = os.environ.get("ONYX")
     parser.add_argument(
         "--game-dir", type=Path, help="Override STAGE_TOUR_GAME_DIR for this invocation"
     )
@@ -99,17 +100,17 @@ def main(argv: list[str] | None = None) -> int:
         "--output", "-o", type=Path,
         help="Destination folder or CON file (default: exports/<song-id> or exports/<song-id>.rb3con)",
     )
-    export.add_argument("--onyx", help="Onyx CLI executable or path for RB3 CON output")
+    export.add_argument("--onyx", default=configured_onyx, help="Onyx CLI executable or path for RB3 CON output")
     convert = subcommands.add_parser("convert-chart", help="Generate notes.mid in an existing export")
     convert.add_argument("folder", type=Path, help="Export folder containing chart.stsg")
     build = subcommands.add_parser("build-con", help="Build a Stage Tour RB3 CON from an existing Onyx project")
     build.add_argument("project", type=Path, help="Onyx song.yml")
     build.add_argument("--output", "-o", type=Path, required=True, help="CON output path")
-    build.add_argument("--onyx", default="onyx", help="Onyx CLI executable or path")
+    build.add_argument("--onyx", default=configured_onyx or "onyx", help="Onyx CLI executable or path")
     repair = subcommands.add_parser("repair-con-vocals", help="Repack existing CONs with vocal glides restored")
     repair.add_argument("packages", type=Path, nargs="+", help="CON files or a folder containing CON files")
     repair.add_argument("--output", "-o", type=Path, required=True, help="Folder for repaired CON copies")
-    repair.add_argument("--onyx", default="onyx", help="Onyx CLI executable or path")
+    repair.add_argument("--onyx", default=configured_onyx or "onyx", help="Onyx CLI executable or path")
     args = parser.parse_args(argv)
 
     try:

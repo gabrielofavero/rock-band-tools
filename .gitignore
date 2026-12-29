@@ -30,6 +30,7 @@ badsongs.txt
 bkp/
 _invalid/
 validation-report.csv
+.con-video-history.sqlite3*
 audit_dlcs.csv
 .con-mixer-*/
 *.log
