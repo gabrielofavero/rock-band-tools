@@ -25,7 +25,7 @@ Copy [`.env.example`](.env.example) to a Git-ignored `.env` in the repository ro
 
 ## Manage libraries
 
-- [Format a CON library](library/format_con_library/README.md) to rename packages, resolve duplicates, quarantine chart problems, repair duplicate difficulties, and add Explorer metadata.
+- [Format a CON library](library/format_con_library/README.md) to rename packages, resolve duplicates, decrypt encrypted MOGG audio, quarantine chart problems, repair duplicate difficulties, and add Explorer metadata.
 
 - [Rename DLC by artist and song title](library/rename_dlc_by_artist_and_title/README.md) and back up duplicate copies.
 - [Add CON metadata for Windows Explorer](library/add_con_explorer_metadata/README.md) to show song, chart, and audio details.

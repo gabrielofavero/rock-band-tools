@@ -511,6 +511,15 @@ def repack_custom_origins(files, songs, keys):
     return repacked
 
 
+def copy_metadata_stream(source, target):
+    try:
+        original_stream = open(str(source) + STREAM, "rb")
+    except FileNotFoundError:
+        return
+    with original_stream, open(str(target) + STREAM, "wb") as staged_stream:
+        shutil.copyfileobj(original_stream, staged_stream)
+
+
 def install_repacked(path, repacked, rows, snapshot, original_record):
     target = path.resolve(strict=True)
     with TemporaryDirectory(prefix=".con-metadata-", dir=target.parent) as directory:
@@ -518,14 +527,7 @@ def install_repacked(path, repacked, rows, snapshot, original_record):
         replacement = staging / "updated.con"
         backup = staging.with_suffix(".bak")
         shutil.copyfile(repacked, replacement)
-        original_metadata = str(target) + STREAM
-        try:
-            original_stream = open(original_metadata, "rb")
-        except FileNotFoundError:
-            pass
-        else:
-            with original_stream, open(str(replacement) + STREAM, "wb") as staged_stream:
-                shutil.copyfileobj(original_stream, staged_stream)
+        copy_metadata_stream(target, replacement)
         save_metadata(replacement, rows, notify=False)
         check_snapshot(target, snapshot, original_record)
         replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
