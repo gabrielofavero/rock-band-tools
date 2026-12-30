@@ -19,6 +19,7 @@ import tempfile
 from threading import Thread
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from shared.dta import DtaError, TOKEN, fields, parse_dta_bytes as read_dta_bytes, scalar
 from shared.tool_paths import executable_default
 
 
@@ -49,7 +50,6 @@ TAG_FIELDS = {
     "year_released": "date",
     "composer": "composer",
 }
-TOKEN = re.compile(r"""\s+|;[^\r\n]*|[()]|"(?:\\.|[^"\\])*"|'[^']*'|[^\s();"'\x00]+""")
 
 # For each Vorbis index, give its position in FFmpeg's native decoder output.
 # This is the inverse of ff_vorbis_channel_layout_offsets in FFmpeg.
@@ -81,49 +81,9 @@ def parse_dta(path):
 
 def parse_dta_bytes(data):
     try:
-        source = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        source = data.decode("cp1252", errors="replace")
-
-    stack = [[]]
-    pos = 0
-    source = source.rstrip("\x00")
-    while pos < len(source):
-        match = TOKEN.match(source, pos)
-        if match is None:
-            raise MixError(f"Invalid songs.dta token at character {pos}.")
-        token = match[0]
-        pos = match.end()
-        if token[0].isspace() or token.startswith(";"):
-            continue
-        if token == "(":
-            form = []
-            stack[-1].append(form)
-            stack.append(form)
-        elif token == ")":
-            if len(stack) == 1:
-                raise MixError("Unexpected closing parenthesis in songs.dta.")
-            stack.pop()
-        elif token.startswith('"'):
-            stack[-1].append(re.sub(r'\\(["\\])', r'\1', token[1:-1]))
-        else:
-            stack[-1].append(token.strip("'") if token.startswith("'") else token)
-    if len(stack) != 1:
-        raise MixError("Unclosed form in songs.dta.")
-    return stack[0]
-
-
-def fields(forms):
-    return {
-        form[0].casefold(): form[1:]
-        for form in forms
-        if isinstance(form, list) and form and isinstance(form[0], str)
-    }
-
-
-def scalar(mapping, key):
-    values = mapping.get(key, [])
-    return values[0] if values and isinstance(values[0], str) else ""
+        return read_dta_bytes(data)
+    except DtaError as exc:
+        raise MixError(str(exc)) from exc
 
 
 def flatten(values):

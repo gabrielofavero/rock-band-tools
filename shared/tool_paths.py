@@ -6,7 +6,10 @@ import shutil
 
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMANDS = {"ONYX": "onyx", "YT_DLP": "yt-dlp", "FFMPEG": "ffmpeg", "FFPROBE": "ffprobe"}
+COMMANDS = {
+    "ONYX": "onyx", "FORGETOOL": "ForgeTool",
+    "YT_DLP": "yt-dlp", "FFMPEG": "ffmpeg", "FFPROBE": "ffprobe",
+}
 
 
 def read_paths(path):
