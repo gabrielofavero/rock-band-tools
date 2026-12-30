@@ -2,6 +2,8 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from filecmp import cmp
+from hashlib import file_digest
 import os
 from pathlib import Path
 import re
@@ -15,6 +17,7 @@ from time import sleep
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from convert.con_to_rb4_pkg.milo import normalize_milo
 from shared.dta import fields, parse_dta_bytes, scalar
 from shared.stfs import MAGICS
 from shared.tool_paths import executable_default
@@ -49,6 +52,10 @@ class ToolError(RuntimeError):
     pass
 
 
+class AddonConflict(ToolError):
+    pass
+
+
 def run_tool(executable, work, *arguments):
     temp = work / "temp"
     temp.mkdir()
@@ -67,12 +74,27 @@ def run_tool(executable, work, *arguments):
     return result.stdout.strip()
 
 
+MOGG_HEADER = b"\x0a\0\0\0"
+BINK_ENCRYPTED_HEADER = b"KIBE"
+BINK_HEADER_PREFIX = b"BIK"
+# Set to False to reject encrypted MOGG audio and Bink video instead of decrypting
+# them with Onyx. Useful for reimplementations that do not want to implement
+# decryption: packages with encrypted media will then fail instead of converting.
+ATTEMPT_ONYX_DECRYPTION = True
+# Onyx decrypts MOGG versions 0x0B through 0x11 (RB1 through RB4-family formats).
+ONYX_ENCRYPTED_MOGG_VERSIONS = frozenset(range(0x0B, 0x12))
+
+
 def read_magic(path):
     with path.open("rb") as stream:
         return stream.read(4)
 
 
-def inspect_con(onyx, source, work):
+def mogg_version(header):
+    return f"version 0x{int.from_bytes(header, 'little'):02X}" if len(header) == 4 else "truncated header"
+
+
+def unpack_con(onyx, source, work):
     work.mkdir()
     unpacked = work / "unpacked"
     run_tool(onyx, work, "extract", source, "--to", unpacked)
@@ -80,11 +102,103 @@ def inspect_con(onyx, source, work):
     audio = sorted(songs.rglob("*.mogg"))
     if not (songs / "songs.dta").is_file() or not audio:
         raise ValueError("The package needs songs/songs.dta and MOGG audio.")
+    return unpacked, audio, songs / "songs.dta"
+
+
+def inspect_con(onyx, source, work):
+    _, audio, dta = unpack_con(onyx, source, work)
     for mogg in audio:
-        if read_magic(mogg) != b"\x0a\0\0\0":
-            raise ValueError(f"Unsupported or protected MOGG audio in {mogg.relative_to(songs)}. "
+        header = read_magic(mogg)
+        if header != MOGG_HEADER:
+            raise ValueError(f"Unsupported or protected MOGG audio ({mogg_version(header)}) in "
+                             f"{mogg.relative_to(dta.parent)}. "
                              "Provide a CON with readable, unencrypted audio.")
-    return len(audio), songs / "songs.dta"
+    return len(audio), dta
+
+
+def normalize_con_encryption(onyx, source, work):
+    """Return a CON whose encrypted media ForgeTool can convert, decrypting it with Onyx."""
+    unpacked, audio, dta = unpack_con(onyx, source, work)
+    encrypted_moggs = []
+    for mogg in audio:
+        header = read_magic(mogg)
+        if header == MOGG_HEADER:
+            continue
+        if len(header) != 4:
+            raise ValueError(f"Unsupported or protected MOGG audio (truncated header) in "
+                             f"{mogg.relative_to(dta.parent)}.")
+        relative = mogg.relative_to(dta.parent)
+        version = int.from_bytes(header, "little")
+        if version not in ONYX_ENCRYPTED_MOGG_VERSIONS:
+            raise ValueError(f"Unsupported or protected MOGG audio ({mogg_version(header)}) in {relative}. "
+                             "Onyx can decrypt MOGG versions 0x0B through 0x11.")
+        if not ATTEMPT_ONYX_DECRYPTION:
+            raise ValueError(f"Encrypted MOGG audio ({mogg_version(header)}) in {relative} requires "
+                             "decryption, but ATTEMPT_ONYX_DECRYPTION is disabled.")
+        encrypted_moggs.append((mogg, relative, header))
+    binks = []
+    for bink in sorted(dta.parent.rglob("*.bik")):
+        if read_magic(bink) != BINK_ENCRYPTED_HEADER:
+            continue
+        relative = bink.relative_to(dta.parent)
+        if not ATTEMPT_ONYX_DECRYPTION:
+            raise ValueError(f"Encrypted Bink video in {relative} requires decryption, "
+                             "but ATTEMPT_ONYX_DECRYPTION is disabled.")
+        binks.append((bink, relative))
+    if not encrypted_moggs and not binks:
+        return source, len(audio), dta, False
+    for index, (mogg, relative, header) in enumerate(encrypted_moggs):
+        ogg = work / f"audio-{index}.ogg"
+        converted = work / f"audio-{index}.mogg"
+        unwrap_work = work / f"unwrap-{index}"
+        unwrap_work.mkdir()
+        mogg_work = work / f"mogg-{index}"
+        mogg_work.mkdir()
+        try:
+            run_tool(onyx, unwrap_work, "unwrap", mogg, "--to", ogg)
+        except ToolError as unwrap_error:
+            # Old C3 CON Tools packages can contain a bad keymask; Onyx can repair it.
+            fix_work = work / f"fix-{index}"
+            fix_work.mkdir()
+            retry_work = work / f"unwrap-retry-{index}"
+            retry_work.mkdir()
+            try:
+                run_tool(onyx, fix_work, "fix-mogg", mogg)
+                run_tool(onyx, retry_work, "unwrap", mogg, "--to", ogg)
+            except ToolError:
+                raise ValueError(
+                    f"Unsupported or protected MOGG audio ({mogg_version(header)}) in {relative}. "
+                    f"Onyx could not normalize the audio.\n{unwrap_error}"
+                ) from unwrap_error
+        try:
+            run_tool(onyx, mogg_work, "mogg", ogg, "--to", converted)
+        except ToolError as exc:
+            raise ValueError(
+                f"Unsupported or protected MOGG audio ({mogg_version(header)}) in {relative}. "
+                f"Onyx could not normalize the audio.\n{exc}"
+            ) from exc
+        output_header = read_magic(converted) if converted.is_file() else b""
+        if output_header != MOGG_HEADER:
+            raise ToolError(f"Onyx produced an unusable MOGG ({mogg_version(output_header)}) for {relative}.")
+        converted.replace(mogg)
+    for index, (bink, relative) in enumerate(binks):
+        decrypted = work / f"video-{index}.bik"
+        unwrap_work = work / f"unwrap-video-{index}"
+        unwrap_work.mkdir()
+        try:
+            run_tool(onyx, unwrap_work, "unwrap", bink, "--to", decrypted)
+        except ToolError as exc:
+            raise ValueError(f"Onyx could not decrypt the Bink video in {relative}.\n{exc}") from exc
+        if not decrypted.is_file() or read_magic(decrypted)[:3] != BINK_HEADER_PREFIX:
+            raise ToolError(f"Onyx produced an unusable Bink video for {relative}.")
+        decrypted.replace(bink)
+    repack = work / "repack"
+    repack.mkdir()
+    repaired = work / "workable.con"
+    run_tool(onyx, repack, "stfs", unpacked, "--to", repaired)
+    if not repaired.is_file() or read_magic(repaired) != b"CON ":
+        raise ToolError("Onyx did not repack the normalized CON.")
+    return repaired, len(audio), dta, True
 
 
 def embedded_origins(dta):
@@ -196,12 +310,21 @@ def rb4_song_origin(song):
         return stream.read(18).split(b"\0", 1)[0].decode("ascii", errors="replace").casefold()
 
 
-def forge_folder(forge, source, work, origin):
+def forge_folder(forge, source, work, origin, *, expected_songs=None):
     work.mkdir()
     output = work / "addons"
     output.mkdir()
-    override = ("--origin", origin) if origin else ()
-    log = run_tool(forge, work, "con2folder", "--16-char-id", *override, source, output)
+    if source.is_dir():
+        powershell = shutil.which("powershell.exe") or shutil.which("pwsh")
+        if not powershell:
+            raise ToolError("PowerShell is required to convert extracted songs with LibForge.")
+        script = Path(__file__).with_name("forge_extracted_folder.ps1").resolve()
+        override = ("-Origin", origin) if origin else ()
+        log = run_tool(Path(powershell), work, "-NoProfile", "-NonInteractive", "-File", script,
+                       forge.parent, source, output, *override)
+    else:
+        override = ("--origin", origin) if origin else ()
+        log = run_tool(forge, work, "con2folder", "--16-char-id", *override, source, output)
     addons = [path for path in output.iterdir() if path.is_dir()]
     if len(addons) != 1:
         raise ToolError(f"ForgeTool produced {len(addons)} add-on folders. Expected one.\n{log}")
@@ -216,6 +339,8 @@ def forge_folder(forge, source, work, origin):
     song_folders = [path for path in songs.iterdir() if path.is_dir()] if songs.is_dir() else []
     if not song_folders:
         raise ToolError(f"ForgeTool produced no songs in {addon.name}.")
+    if expected_songs is not None and len(song_folders) != expected_songs:
+        raise ToolError(f"ForgeTool produced {len(song_folders)} of {expected_songs} songs in {addon.name}.\n{log}")
     for song in song_folders:
         for extension in SONG_EXTENSIONS:
             asset = song / f"{song.name}.{extension}"
@@ -255,6 +380,16 @@ def rename_export(staged, destination):
     staged.rename(destination)
 
 
+def same_addon(built, existing):
+    if not existing.is_dir():
+        return False
+    built_files = {path.relative_to(built) for path in built.rglob("*") if path.is_file()}
+    existing_files = {path.relative_to(existing) for path in existing.rglob("*") if path.is_file()}
+    return built_files == existing_files and all(
+        cmp(built / path, existing / path, shallow=False) for path in built_files
+    )
+
+
 def publish(built, output, export_format):
     if export_format == "folder":
         title_root = output
@@ -275,7 +410,9 @@ def publish(built, output, export_format):
                     locations.extend(group / built.name for group in title_root.iterdir() if group.is_dir())
                     for location in locations:
                         if location.exists() or location.is_symlink():
-                            raise ToolError(f"Add-on already exists: {location}")
+                            if same_addon(staged, location):
+                                return location, False
+                            raise AddonConflict(f"Add-on ID is already in use: {location}")
                     rename_export(staged, destination)
             else:
                 shutil.copyfile(built, staged)
@@ -285,7 +422,28 @@ def publish(built, output, export_format):
                     os.link(staged, destination)
         except FileExistsError as exc:
             raise ToolError(f"Output already exists: {destination}") from exc
-    return destination
+    return destination, True
+
+
+def rename_extracted_song(source, dta):
+    audio, = dta.parent.rglob("*.mogg")
+    old = audio.stem
+    song_dir = audio.parent
+    if song_dir.name != old or song_dir.parent != dta.parent or not old.isascii():
+        raise ToolError(f"Cannot rename the extracted song at {audio.relative_to(dta.parent)}.")
+    with source.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
+    new = f"c{digest[:12]}_{old[:16]}"
+    original_path = f"songs/{old}/{old}".encode("ascii")
+    updated_path = f"songs/{new}/{new}".encode("ascii")
+    data = dta.read_bytes()
+    if original_path not in data:
+        raise ToolError(f"Cannot find the song path in songs.dta for {old}.")
+    for asset in song_dir.rglob("*"):
+        if asset.is_file() and asset.name.startswith((old + ".", old + "_")):
+            asset.rename(asset.with_name(new + asset.name[len(old):]))
+    song_dir.rename(song_dir.with_name(new))
+    dta.write_bytes(data.replace(original_path, updated_path))
 
 
 def convert(source, output, onyx, forge, export_format):
@@ -298,25 +456,53 @@ def convert(source, output, onyx, forge, export_format):
         magic = read_magic(original)
         if magic not in MAGICS:
             raise ValueError("Expected an Xbox 360 CON, LIVE, or PIRS package.")
-        song_count, dta = inspect_con(onyx, original, work / "check-input")
+        original, song_count, dta, media_decrypted = normalize_con_encryption(onyx, original, work / "check-input")
+        magic = read_magic(original)
         origin = common_origin(dta)
         forge_options = (origin,) if export_format == "folder" else ()
+        validation = {"expected_songs": song_count} if export_format == "folder" else {}
+        method = "Onyx-decrypted" if media_decrypted else "direct"
         try:
             if export_format == "pkg" and magic != b"CON ":
                 raise ToolError("ForgeTool's PKG command requires CON input.")
-            built = forge_addon(forge, original, work / "direct", *forge_options)
-            method = "direct"
+            built = forge_addon(forge, original, work / "direct", *forge_options, **validation)
         except ToolError as direct_error:
+            built = None
+            failure = str(direct_error)
+            if export_format == "folder":
+                try:
+                    normalized = sum(normalize_milo(path) for path in dta.parent.rglob("*.milo_xbox"))
+                    if normalized:
+                        built = forge_folder(forge, dta.parent, work / "normalized", origin, **validation)
+                        method = "MILO-normalized"
+                except (OSError, ValueError, ToolError) as milo_error:
+                    failure += f"\nMILO normalization or retry failed.\n{milo_error}"
+            if built is None:
+                if song_count != 1:
+                    raise ToolError(f"{failure}\nOnyx staging requires a single-song package.") from direct_error
+                try:
+                    staged = stage_con(onyx, original, work, pkg_origin=origin if export_format == "pkg" else "")
+                    built = forge_addon(forge, staged, work / "retry", *forge_options, **validation)
+                    if export_format == "folder":
+                        dta = work / "check-stage" / "unpacked" / "songs" / "songs.dta"
+                except (OSError, ValueError, ToolError) as stage_error:
+                    raise ToolError(f"Direct conversion failed.\n{failure}\n"
+                                    f"Onyx staging or retry failed.\n{stage_error}") from stage_error
+                method = "Onyx-staged"
+
+        try:
+            destination, published = publish(built, output, export_format)
+        except AddonConflict as conflict:
             if song_count != 1:
-                raise ToolError(f"{direct_error}\nOnyx staging requires a single-song package.") from direct_error
+                raise
             try:
-                staged = stage_con(onyx, original, work, pkg_origin=origin if export_format == "pkg" else "")
-                built = forge_addon(forge, staged, work / "retry", *forge_options)
-            except (OSError, ValueError, ToolError) as stage_error:
-                raise ToolError(f"Direct conversion failed.\n{direct_error}\n"
-                                f"Onyx staging or retry failed.\n{stage_error}") from stage_error
-            method = "Onyx-staged"
-        return publish(built, output, export_format), method, song_count
+                rename_extracted_song(original, dta)
+                built = forge_folder(forge, dta.parent, work / "renamed", origin, **validation)
+                destination, published = publish(built, output, export_format)
+            except (OSError, ValueError, ToolError) as exc:
+                raise ToolError(f"{conflict}\nCould not export the song with a distinct ID.\n{exc}") from exc
+            method += ", distinct ID"
+        return destination, method if published else "already exported", song_count
 
 
 def source_files(inputs, limit):
@@ -380,7 +566,7 @@ def main():
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
 
-    successes = staged_count = songs = 0
+    successes = staged_count = milo_count = decrypted_count = existing_count = songs = 0
     output_label = "add-on folder" if args.format == "folder" else "PKG"
     print(f"Converting {len(sources)} package(s) to {output_label}s in {output}", flush=True)
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
@@ -397,12 +583,17 @@ def main():
                 print(f"{status} | FAILED\n{exc}", flush=True)
                 continue
             successes += 1
-            staged_count += method == "Onyx-staged"
-            songs += song_count
+            decrypted_count += method.startswith("Onyx-decrypted")
+            staged_count += method.startswith("Onyx-staged")
+            milo_count += method.startswith("MILO-normalized")
+            existing_count += method == "already exported"
+            songs += song_count if method != "already exported" else 0
             name = f"{destination.parent.name}/{destination.name}" if args.format == "folder" else destination.name
             print(f"{status} | {method} | {name}", flush=True)
     failed = len(sources) - successes
-    print(f"{successes} {output_label}(s), {songs} song(s), {staged_count} Onyx-staged, {failed} failed.", flush=True)
+    print(f"{successes - existing_count} {output_label}(s), {songs} song(s), {decrypted_count} Onyx-decrypted, "
+          f"{staged_count} Onyx-staged, {milo_count} MILO-normalized, {existing_count} already exported, "
+          f"{failed} failed.", flush=True)
     return int(bool(failed))
 
 

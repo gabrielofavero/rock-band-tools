@@ -17,6 +17,7 @@ Copy [`.env.example`](.env.example) to a Git-ignored `.env` in the repository ro
 
 ## Convert and export
 
+- [Convert an Xbox Rock Band 4 save to PS4 / RB4PC](convert/rb4_xbox_save_to_ps4/README.md), with readable character, band, and song-stat exports.
 - [Convert CONs to Rock Band 4 PC add-ons](convert/con_to_rb4_pkg/README.md) as native add-on folders or PKGs.
 - [Convert a Clone Hero ZIP to an RB3 CON](convert/clone_hero_zip_to_rb3_con/README.md) with Onyx.
 - [Mix CON audio stems to MP3](convert/con_stems_to_mp3/README.md) with selectable instruments and practice presets.

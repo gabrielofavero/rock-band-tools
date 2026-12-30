@@ -8,13 +8,17 @@ For folder exports, choose the game's `addcont` folder or a staging folder. The 
 
 The in-game source comes from the CON's `game_origin`. The converter keeps this tag when Onyx stages the song and uses RB4PC's `rb1_dlc` source for both Rock Band 1 and 2 DLC. Rock Band 3 and Rock Band 4 DLC use their own groups. Songs without a declared source retain the converter's default classification.
 
+Packages whose MOGG audio uses an encryption version Onyx can decode (`0x0B` through `0x11`) or whose Bink video uses Xbox 360 `KIBE` encryption are decrypted first with Onyx: each MOGG is rewrapped as unencrypted `0x0A` without re-encoding, encrypted `.bik` files are decrypted to standard Bink, and the package is repacked as a workable CON for ForgeTool. Old C3 CON Tools keymask errors are repaired with `onyx fix-mogg` if a MOGG cannot be decrypted directly. The converter then converts this intermediate as usual, so the resulting RB4 add-on contains playable audio and video rather than encrypted media passed through unchanged. Set `ATTEMPT_ONYX_DECRYPTION = False` in the script to reject encrypted media instead of decrypting it.
+
 ```powershell
 python convert/con_to_rb4_pkg/con_to_rb4_pkg.py "D:\Songs\CONs" -o "D:\RB4 export\addcont" --rb4pc "D:\RB4PC-1.4.5" --limit 50 --jobs 4
 python convert/con_to_rb4_pkg/con_to_rb4_pkg.py "D:\Songs\One Song" -o "D:\RB4 PKGs" --format pkg --rb4pc "D:\RB4PC-1.4.5"
 ```
 
-Folder inputs scan direct children and use the Xbox 360 package header to identify songs. The limit applies after sorting by filename. ForgeTool assigns the content IDs. An existing PKG or an add-on with the same ID in any group under the destination title folder is reported as a failure, and the batch continues.
+Folder inputs scan direct children and use the Xbox 360 package header to identify songs. The limit applies after sorting by filename. ForgeTool assigns the content IDs. The converter recognizes identical folder exports anywhere under the destination title folder. If a different folder export occupies the ID of a single song, the converter retries with a distinct song shortname and ID derived from the source package. Existing PKGs and unresolved ID collisions are reported as failures, and the batch continues.
 
-Folder export uses ForgeTool's `con2folder --16-char-id`, the same command the launcher uses for CONs. If ForgeTool fails on a single-song package, Onyx imports it and builds a temporary RB3 CON for another attempt. This can supply metadata missing from older releases and normalize their MIDI or venue data. The rebuild can change the song's shortname and chart or venue details. Install PyYAML with `python -m pip install PyYAML` for this fallback. Inputs with protected audio require an unencrypted source.
+Folder export uses ForgeTool's `con2folder --16-char-id`, the same command the launcher uses for CONs. If direct conversion fails and the package has compressed MILO venue archives, the converter expands them in the extracted copy and retries with LibForge. This also works for multi-song packs and preserves the source MIDI and venue data. The extracted-folder retry and the distinct-ID retry use PowerShell and the DLLs beside `ForgeTool.exe`.
 
-Progress identifies direct conversions and Onyx retries. The summary counts packages and songs, and the command returns a nonzero exit code if any input failed.
+If these attempts fail on a single-song package, Onyx imports it and builds a temporary RB3 CON for another attempt. This can supply metadata missing from older releases and normalize their MIDI or venue data. The rebuild can change the song's shortname and chart or venue details. Install PyYAML with `python -m pip install PyYAML` for this fallback. MOGG audio that Onyx cannot decode is reported as an unsupported or protected source.
+
+Progress identifies direct conversions, Onyx decryption, MILO normalization, Onyx retries, distinct IDs and existing exports. The summary counts new exports and songs, and the command returns a nonzero exit code if any input failed.
