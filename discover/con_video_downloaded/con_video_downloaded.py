@@ -76,12 +76,22 @@ def candidate_score(entry, artist, title):
     return score
 
 
+def yt_dlp_env(executable):
+    """Expose the package beside a `pip --target` script's bin folder."""
+    package = Path(executable).resolve().parent.parent / "yt_dlp"
+    if not package.is_dir():
+        return None
+    existing = os.environ.get("PYTHONPATH")
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, (str(package.parent), existing)))}
+
+
 def search_video(executable, artist, title):
     result = subprocess.run(
         [executable, "--ignore-config", "--no-plugin-dirs", "--flat-playlist",
          "--skip-download", "--dump-single-json", "--",
          f"ytsearch15:{artist} {title} official music video"],
         check=True, capture_output=True, encoding="utf-8", errors="replace", timeout=90,
+        env=yt_dlp_env(executable),
     )
     document = json.loads(result.stdout)
     entries = document.get("entries") if isinstance(document, dict) else None
@@ -104,6 +114,23 @@ def search_video(executable, artist, title):
         return "", ""
     _, name, url = max(candidates, key=lambda item: item[0])
     return name, url
+
+
+def download_video(executable, url, destination, ffmpeg, max_height):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    cap = max_height or 1080
+    command = [executable, "--ignore-config", "--no-plugin-dirs", "--no-playlist",
+               "-f", f"bv*[ext=mp4][height<={cap}]+ba[ext=m4a]/b[ext=mp4][height<={cap}]/b",
+               "--merge-output-format", "mp4", "--remux-video", "mp4", "--no-progress"]
+    if ffmpeg:
+        command += ["--ffmpeg-location", ffmpeg]
+    command += ["-o", str(destination.with_suffix(".%(ext)s")), "--", url]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", env=yt_dlp_env(executable))
+    if result.returncode or not destination.is_file():
+        lines = (result.stderr or result.stdout or "").strip().splitlines()
+        raise ValueError(lines[-1] if lines else "yt-dlp could not download the video")
+    return destination
 
 
 def con_sidecars(root):
@@ -231,7 +258,9 @@ def run(root, args, database):
     videos = local_video_index(args.videos_dir)
     executable = args.yt_dlp or shutil.which("yt-dlp")
     if not executable and not args.local_only and any(
-        previous is None or (mode == "new-and-missing" and previous[0] == "missing")
+        previous is None
+        or (mode == "new-and-missing" and previous[0] == "missing")
+        or (args.download and previous[0] == "found" and previous[2])
         for _, _, _, previous in jobs
     ):
         print("Set --yt-dlp to the executable or add yt-dlp to PATH to search for video links.",
@@ -241,11 +270,7 @@ def run(root, args, database):
 
     for path, sidecar, identity, previous in jobs:
         retry = previous is None or (mode == "new-and-missing" and previous[0] == "missing")
-        if not videos and (args.local_only or not retry):
-            if previous and previous[2]:
-                print(f"[previous match] {path.name}: {previous[1]} · {previous[2]}")
-            counts["skipped"] += 1
-            continue
+        cached = bool(previous and previous[0] == "found" and previous[2])
         try:
             package = read_package(path, args.onyx)
             if package is None or package.error:
@@ -261,30 +286,48 @@ def run(root, args, database):
             local = local or videos.get(normalize(f"{song.artist} {song.title}"), [])
             if len(local) > 1:
                 raise ValueError("multiple local MP4s match; keep one or pair it manually")
-            if local:
-                try:
-                    pair_video(local[0], sidecar, path, song, args)
-                except FileExistsError:
-                    if not sidecar.is_file():
-                        raise
-                    counts["existing"] += 1
+            if not local:
+                if args.local_only:
+                    counts["skipped"] += 1
                     continue
-                record(database, identity, song.artist, song.title, "paired")
-                print(f"[paired] {sidecar}")
-                counts["paired"] += 1
-            elif args.local_only or not retry:
-                if previous and previous[2]:
-                    print(f"[previous match] {path.name}: {previous[1]} · {previous[2]}")
-                counts["skipped"] += 1
-            elif not executable:
-                counts["errors"] += 1
-            else:
-                name, url = search_video(executable, song.artist, song.title)
-                status = "found" if url else "missing"
-                record(database, identity, song.artist, song.title, status, name, url)
-                detail = f" · {name} · {url}" if url else ""
-                print(f"[{status}] {song.artist} - {song.title}{detail}")
-                counts[status] += 1
+                if retry:
+                    if not executable:
+                        counts["errors"] += 1
+                        continue
+                    name, url = search_video(executable, song.artist, song.title)
+                elif args.download and cached:
+                    if not executable:
+                        counts["errors"] += 1
+                        continue
+                    name, url = previous[1], previous[2]
+                else:
+                    if previous and previous[2]:
+                        print(f"[previous match] {path.name}: {previous[1]} · {previous[2]}")
+                    counts["skipped"] += 1
+                    continue
+                if not url:
+                    record(database, identity, song.artist, song.title, "missing")
+                    print(f"[missing] {song.artist} - {song.title}")
+                    counts["missing"] += 1
+                    continue
+                if not args.download:
+                    record(database, identity, song.artist, song.title, "found", name, url)
+                    print(f"[found] {song.artist} - {song.title} · {name} · {url}")
+                    counts["found"] += 1
+                    continue
+                print(f"[downloading] {song.artist} - {song.title} · {name} · {url}", flush=True)
+                local = [download_video(executable, url, args.videos_dir / f"{sidecar.stem}.mp4",
+                                        args.ffmpeg, args.max_height)]
+            try:
+                pair_video(local[0], sidecar, path, song, args)
+            except FileExistsError:
+                if not sidecar.is_file():
+                    raise
+                counts["existing"] += 1
+                continue
+            record(database, identity, song.artist, song.title, "paired")
+            print(f"[paired] {sidecar}")
+            counts["paired"] += 1
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             detail = getattr(exc, "stderr", "") or str(exc)
             print(f"[error] {path}: {detail.strip()}", file=sys.stderr)
@@ -304,6 +347,8 @@ def main():
     parser.add_argument("folder", nargs="?", type=Path, help="CON library folder (opens a picker if omitted)")
     parser.add_argument("--videos-dir", type=Path, help="Folder of local MP4s to pair")
     parser.add_argument("--local-only", action="store_true", help="Pair local videos without an online search")
+    parser.add_argument("--download", action="store_true",
+                        help="Download the YouTube match into the local MP4 folder before pairing")
     parser.add_argument("--max-height", type=int, choices=(480, 720, 1080, 1440, 2160),
                         help="Compress local MP4s to fit within this 16:9 resolution cap")
     parser.add_argument("--sync", action="store_true",
@@ -315,9 +360,11 @@ def main():
     args = parser.parse_args()
     if args.local_only and not args.videos_dir:
         parser.error("--local-only requires --videos-dir")
-    if (args.sync or args.max_height) and not args.videos_dir:
-        parser.error("--sync and --max-height require --videos-dir")
-    if args.videos_dir and not args.videos_dir.is_dir():
+    if args.local_only and args.download:
+        parser.error("--download searches YouTube and cannot be combined with --local-only")
+    if (args.sync or args.max_height) and not (args.videos_dir or args.download):
+        parser.error("--sync and --max-height require --videos-dir or --download")
+    if args.videos_dir and not args.videos_dir.is_dir() and not args.download:
         parser.error(f"Local video folder does not exist: {args.videos_dir}")
     try:
         paths = load_tool_paths()
@@ -330,13 +377,19 @@ def main():
             try:
                 import numpy
             except ImportError:
-                parser.error("Install NumPy for --sync with python -m pip install numpy")
+                parser.error(
+                    f'Install NumPy for --sync with "{sys.executable}" -m pip install numpy'
+                )
         selected = args.folder or choose_folder()
         if selected is None:
             return 0
         root = selected.resolve(strict=True)
         if not root.is_dir():
             raise ValueError(f"Expected a CON folder: {root}")
+        if args.videos_dir is None and args.download:
+            args.videos_dir = root / "videos"
+        if args.videos_dir is not None:
+            args.videos_dir.mkdir(parents=True, exist_ok=True)
         with closing(open_history(root)) as database:
             return run(root, args, database)
     except KeyboardInterrupt:
