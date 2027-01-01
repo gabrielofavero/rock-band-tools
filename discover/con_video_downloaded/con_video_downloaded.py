@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from verify.compare_dlc_libraries._rank_duplicate_cons import read_package
 from shared.tool_paths import executable_default
+from discover.con_video_downloaded._video_processing import estimate_offset, read_con_mono, read_mono, render_video
 
 HISTORY_NAME = ".con-video-history.sqlite3"
 CON_EXTENSIONS = {".con", ".rb3con"}
@@ -145,11 +146,24 @@ def local_video_index(folder):
     return videos
 
 
-def pair_video(source, sidecar):
-    """Publish a complete copy without replacing an existing sidecar."""
+def pair_video(source, sidecar, package_path, song, args):
+    """Publish a complete sidecar without replacing an existing file."""
     with TemporaryDirectory(prefix=".con-video-", dir=sidecar.parent) as work:
-        temporary = Path(work) / "video.mp4"
-        shutil.copyfile(source, temporary)
+        scratch = Path(work)
+        temporary = scratch / "video.mp4"
+        offset = None
+        if args.sync:
+            import numpy as np
+
+            reference = read_con_mono(args.ffmpeg, package_path, song, args.onyx, scratch, np)
+            video = read_mono(args.ffmpeg, source, np)
+            offset, matched, score = estimate_offset(reference, video, np)
+            print(f"[sync] {package_path.name}: {offset:+.3f}s "
+                  f"({matched}/5 sections, lowest match score {score:.2f})", flush=True)
+        if args.sync or args.max_height:
+            render_video(args.ffmpeg, source, temporary, args.max_height, offset)
+        else:
+            shutil.copyfile(source, temporary)
         if os.name == "nt":
             temporary.rename(sidecar)
         else:
@@ -249,7 +263,7 @@ def run(root, args, database):
                 raise ValueError("multiple local MP4s match; keep one or pair it manually")
             if local:
                 try:
-                    pair_video(local[0], sidecar)
+                    pair_video(local[0], sidecar, path, song, args)
                 except FileExistsError:
                     if not sidecar.is_file():
                         raise
@@ -282,7 +296,7 @@ def run(root, args, database):
 
 
 def load_tool_paths():
-    return {key: executable_default(key, Path(__file__).resolve().parent) for key in ("YT_DLP", "ONYX")}
+    return {key: executable_default(key, Path(__file__).resolve().parent) for key in ("YT_DLP", "ONYX", "FFMPEG")}
 
 
 def main():
@@ -290,18 +304,33 @@ def main():
     parser.add_argument("folder", nargs="?", type=Path, help="CON library folder (opens a picker if omitted)")
     parser.add_argument("--videos-dir", type=Path, help="Folder of local MP4s to pair")
     parser.add_argument("--local-only", action="store_true", help="Pair local videos without an online search")
+    parser.add_argument("--max-height", type=int, choices=(480, 720, 1080, 1440, 2160),
+                        help="Compress local MP4s to fit within this 16:9 resolution cap")
+    parser.add_argument("--sync", action="store_true",
+                        help="Align local MP4s to CON audio and export silent backgrounds")
     parser.add_argument("--history-mode", choices=("new", "new-and-missing"))
     parser.add_argument("--yt-dlp", help="Path to yt-dlp when it is outside PATH")
     parser.add_argument("--onyx", help="Onyx executable for CONs that need fallback extraction")
+    parser.add_argument("--ffmpeg", help="FFmpeg executable for compression and sync")
     args = parser.parse_args()
     if args.local_only and not args.videos_dir:
         parser.error("--local-only requires --videos-dir")
+    if (args.sync or args.max_height) and not args.videos_dir:
+        parser.error("--sync and --max-height require --videos-dir")
     if args.videos_dir and not args.videos_dir.is_dir():
         parser.error(f"Local video folder does not exist: {args.videos_dir}")
     try:
         paths = load_tool_paths()
         args.yt_dlp = args.yt_dlp or paths["YT_DLP"]
         args.onyx = args.onyx or paths["ONYX"] or None
+        args.ffmpeg = args.ffmpeg or paths["FFMPEG"]
+        if (args.sync or args.max_height) and not args.ffmpeg:
+            parser.error("Set --ffmpeg to the executable or add ffmpeg to PATH")
+        if args.sync:
+            try:
+                import numpy
+            except ImportError:
+                parser.error("Install NumPy for --sync with python -m pip install numpy")
         selected = args.folder or choose_folder()
         if selected is None:
             return 0

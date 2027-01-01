@@ -282,11 +282,27 @@ def stage_con(onyx, source, work, pkg_origin=""):
     return staged
 
 
-def forge_pkg(forge, source, work):
+def forge_extracted(forge, source, work, output, origin, expected_songs, export_format):
+    powershell = shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not powershell:
+        raise ToolError("PowerShell is required to convert extracted songs with LibForge.")
+    script = Path(__file__).with_name("forge_extracted_folder.ps1").resolve()
+    override = ("-Origin", origin) if origin else ()
+    expected = ("-ExpectedSongs", str(expected_songs)) if expected_songs is not None else ()
+    return run_tool(Path(powershell), work, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-File", script, forge.parent, source, output, "-Format", export_format, *override, *expected)
+
+
+def forge_pkg(forge, source, work, origin="", *, expected_songs=None):
     work.mkdir()
     output = work / "pkg"
     output.mkdir()
-    log = run_tool(forge, work, "con2pkg", source, output)
+    if source.is_dir():
+        log = forge_extracted(forge, source, work, output, origin, expected_songs, "pkg")
+    else:
+        log = run_tool(forge, work, "con2pkg", source, output)
+        if re.search(r"^Skipped song ", log, re.MULTILINE):
+            raise ToolError(f"ForgeTool skipped songs while building the PKG.\n{log}")
     packages = list(output.glob("*.pkg"))
     if len(packages) != 1:
         raise ToolError(f"ForgeTool produced {len(packages)} PKGs. Expected one.\n{log}")
@@ -315,13 +331,7 @@ def forge_folder(forge, source, work, origin, *, expected_songs=None):
     output = work / "addons"
     output.mkdir()
     if source.is_dir():
-        powershell = shutil.which("powershell.exe") or shutil.which("pwsh")
-        if not powershell:
-            raise ToolError("PowerShell is required to convert extracted songs with LibForge.")
-        script = Path(__file__).with_name("forge_extracted_folder.ps1").resolve()
-        override = ("-Origin", origin) if origin else ()
-        log = run_tool(Path(powershell), work, "-NoProfile", "-NonInteractive", "-File", script,
-                       forge.parent, source, output, *override)
+        log = forge_extracted(forge, source, work, output, origin, expected_songs, "folder")
     else:
         override = ("--origin", origin) if origin else ()
         log = run_tool(forge, work, "con2folder", "--16-char-id", *override, source, output)
@@ -460,7 +470,7 @@ def convert(source, output, onyx, forge, export_format):
         magic = read_magic(original)
         origin = common_origin(dta)
         forge_options = (origin,) if export_format == "folder" else ()
-        validation = {"expected_songs": song_count} if export_format == "folder" else {}
+        validation = {"expected_songs": song_count}
         method = "Onyx-decrypted" if media_decrypted else "direct"
         try:
             if export_format == "pkg" and magic != b"CON ":
@@ -469,14 +479,13 @@ def convert(source, output, onyx, forge, export_format):
         except ToolError as direct_error:
             built = None
             failure = str(direct_error)
-            if export_format == "folder":
-                try:
-                    normalized = sum(normalize_milo(path) for path in dta.parent.rglob("*.milo_xbox"))
-                    if normalized:
-                        built = forge_folder(forge, dta.parent, work / "normalized", origin, **validation)
-                        method = "MILO-normalized"
-                except (OSError, ValueError, ToolError) as milo_error:
-                    failure += f"\nMILO normalization or retry failed.\n{milo_error}"
+            try:
+                normalized = sum(normalize_milo(path) for path in dta.parent.rglob("*.milo_xbox"))
+                if normalized:
+                    built = forge_addon(forge, dta.parent, work / "normalized", origin, **validation)
+                    method = "MILO-normalized"
+            except (OSError, ValueError, ToolError) as milo_error:
+                failure += f"\nMILO normalization or retry failed.\n{milo_error}"
             if built is None:
                 if song_count != 1:
                     raise ToolError(f"{failure}\nOnyx staging requires a single-song package.") from direct_error
